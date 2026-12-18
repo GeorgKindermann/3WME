@@ -43,3 +43,8 @@ Manifest.toml
 *.jl.*.cov
 *.jl.mem
 .DS_Store
+
+# Emacs Backup- & Auto-Save-Dateien
+*~
+#*#
+.#*
