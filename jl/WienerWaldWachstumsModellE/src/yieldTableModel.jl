@@ -128,6 +128,11 @@ function get_params(params = PARAMS)
 end
 
 # 2. Baut direkt auf get_params auf
+"""
+    get_species(code::Union{Symbol, AbstractString}) -> TreeSpecies
+
+Returns the `TreeSpecies` parameter record for the given species code (e.g. `:PiAb` or `"PiAb"`).
+"""
 function get_species(code::Symbol; params = PARAMS)
     p = get_params(params)
     haskey(p, code) || error("Unbekannte Baumart :$code. Verfügbar: $(join(sort!(collect(keys(p))), ", "))")
@@ -181,7 +186,16 @@ calc_dbh(::Real, ::Real, ::Nothing)         = NaN
 calc_dr(age::Real, si::Real, p::NTuple{3}) = max(0.0, p[1] * age^p[2] * si^p[3])
 calc_dr(::Real, ::Real, ::Nothing)         = NaN
 
+"""
+    SiteSpec(sp::TreeSpecies, si::Real; tRef = 100.0, ageScale = 100.0)
+    SiteSpec(code::Union{Symbol, AbstractString}, si::Real; kwargs...)
 
+Precomputes site-specific growth parameters for a given tree species and site index `si`
+(dominant height [m] at reference age `tRef`, default `100.0` years).
+
+Passing a pre-loaded `TreeSpecies` (`sp = get_species(:PiAb)`) avoids dictionary lookups
+and dynamic dispatch inside simulation loops.
+"""
 struct SiteSpec{R <: Union{RatioModel, Nothing}} <: AbstractGrowthModel
     code::Symbol
     si::Float64
@@ -207,28 +221,75 @@ end
 SiteSpec(code::Union{Symbol, AbstractString}, si::Real; params = PARAMS, kwargs...) =
     SiteSpec(get_species(code; params), si; kwargs...)
 
+"""
+    heightAtAge(s::SiteSpec, age::Real; ageScale = 100.0) -> Float64
+
+Calculates dominant stand height (`h100`) [m] at a given stand `age` [years].
+"""
 heightAtAge(s::SiteSpec, age::Real; ageScale = 100.0) = 
     heightAtAge(s.h_coef, age; ageScale)
 
+"""
+    ageAtHeight(s::SiteSpec, height::Real; ageScale = 100.0) -> Float64
+
+Inverts the dominant height curve to return the stand age [years] at a given dominant `height` [m].
+"""
 ageAtHeight(s::SiteSpec, height::Real; ageScale = 100.0) = 
     ageAtHeight(s.h_coef, height; ageScale)
 
+"""
+    gwlAtHeight(s::SiteSpec, height::Real) -> Float64
+
+Calculates total volume yield (`GWL`) [m³/ha] as a function of dominant stand `height` [m].
+"""
 gwlAtHeight(s::SiteSpec, height::Real) = vAtHeight(s.gwl, height)
+"""
+    volAtHeight(s::SiteSpec, height::Real) -> Float64
+
+Calculates standing merchantable/stem volume [m³/ha] as a function of dominant stand `height` [m].
+"""
 volAtHeight(s::SiteSpec, height::Real) = vAtHeight(s.vol, height)
 
 uDgzMax(s::SiteSpec; ageScale = 100.0) = uDgzMax(s.h_coef, s.gwl; ageScale)
 tLfzMax(s::SiteSpec; ageScale = 100.0) = tLfzMax(s.h_coef, s.gwl; ageScale)
 
+"""
+    calc_h_avg(s::SiteSpec, h100::Real) -> Float64
+
+Calculates mean stand height (`hm`) [m] from dominant height `h100` [m].
+"""
 calc_h_avg(s::SiteSpec, h100::Real) = calc_h_avg(h100, s.h_ratio)
 
+"""
+    calc_dbh(s::SiteSpec, age::Real) -> Float64
+
+Calculates mean diameter at breast height (`DBH`) [cm] at a given stand `age` [years].
+"""
 calc_dbh(s::SiteSpec, age::Real) = 
     isnothing(s.dbh_coef) ? NaN : max(0.0, s.dbh_coef[1] * age^s.dbh_coef[2] - 1.3)
 
+"""
+    calc_dr(s::SiteSpec, age::Real) -> Float64
+
+Calculates the continuous reference diameter (`d_r`) [cm] at a given stand `age` [years].
+"""
 calc_dr(s::SiteSpec, age::Real) =
     isnothing(s.dbh_coef) ? NaN : max(0.0, s.dbh_coef[1] * age^s.dbh_coef[2])
 
 vAtHeight(::Nothing, height) = NaN
+
+"""
+    uDgzMax(s::SiteSpec; ageScale = 100.0) -> Float64
+
+Returns the rotation age [years] that maximizes mean annual volume increment (`dGz`).
+"""
 uDgzMax(ch::NTuple{4}, ::Nothing; ageScale = 100.0) = NaN
+
+"""
+    tLfzMax(s::SiteSpec; ageScale = 100.0) -> Float64
+
+Returns the stand age [years] at which current annual volume increment (`lFz`) peaks.
+"""
 tLfzMax(ch::NTuple{4}, ::Nothing; ageScale = 100.0) = NaN
 
 
@@ -256,11 +317,23 @@ siteIndex(::Nothing, age::Real, height::Real; kwargs...) =
 siteIndex(sp::TreeSpecies, age::Real, height::Real; kwargs...) =
     siteIndex(sp.h100, age, height; kwargs...)
 
+"""
+    siteIndex(sp::TreeSpecies, age::Real, height::Real; tRef = 100.0, ageScale = 100.0) -> Float64
+    siteIndex(code::Union{Symbol, AbstractString}, age::Real, height::Real; kwargs...) -> Float64
+
+Determines the site index (dominant height [m] at reference age `tRef`) from an observed
+stand `age` [years] and dominant `height` [m].
+"""
 siteIndex(code::Union{Symbol, AbstractString}, age::Real, height::Real; params = PARAMS, kwargs...) =
     siteIndex(get_species(code; params), age, height; kwargs...)
 
 
 # Tabellarische Übersicht aller geladenen Baumarten für den Anwender
+"""
+    list_species(; io::IO = stdout)
+
+Prints a formatted table of all available yield table species codes, scientific names, and data sources.
+"""
 function list_species(; params = PARAMS, io::IO = stdout)
     p = get_params(params)
     

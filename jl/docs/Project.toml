@@ -1,0 +1,6 @@
+[deps]
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+WienerWaldWachstumsModellE = "f8edecde-e9fa-4ff6-ab6d-5de95eec86c7"
+
+[sources]
+WienerWaldWachstumsModellE = {path = "/home/georg/prg/3WME/jl/docs/../WienerWaldWachstumsModellE"}

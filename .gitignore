@@ -48,3 +48,7 @@ Manifest.toml
 *~
 #*#
 .#*
+
+# Documenter.jl generierte Website & Manifest
+jl/docs/build/
+jl/docs/Manifest.toml

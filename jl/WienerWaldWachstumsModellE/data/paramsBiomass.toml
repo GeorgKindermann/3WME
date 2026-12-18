@@ -1,0 +1,401 @@
+# ==============================================================================
+# NADELBAUMARTEN MIT EIGENEN GLEICHUNGEN
+# ==============================================================================
+
+[PiAb]
+wood_density    = 362.0
+bark_density    = 340.0
+carbon_fraction = 0.50
+crown_base      = [-0.0443, -0.8823, -0.0004]
+root_expansion  = [0.20, 0.30]
+
+    [PiAb.meta]
+    species = "Picea abies"
+    source  = "Wirth et al. (2004), Eckmuellner (2006), Pretzsch (2002)"
+
+    [PiAb.leaf]
+    default         = "wirth2004"
+    wirth2004       = { type = "wirth_needles", p = [1.0413, 1.0315, -1.18863, 3.33792, -0.24482, -3.31885, 0.49368, -0.13463, 0.85797] }
+    eckmuellner2006 = { type = "crown_log",     p = [-1.706416, 1.9710, -0.3982, 0.0, 0.0, -0.9881] }
+
+    [PiAb.branch]
+    default         = "wirth2004"
+    wirth2004       = { type = "wirth_branches", p = [1.0613, 1.1343, 0.61063, 2.40589, -3.65994, 0.4398, 0.91027] }
+    eckmuellner2006 = { type = "crown_log",      p = [-2.79494, 2.8420, -0.8525, 0.0, 0.0, -0.9760] }
+
+    [PiAb.branch_dry]
+    default   = "wirth2004"
+    wirth2004 = { type = "wirth_dry", p = [1.1146, 1.1107, -3.22406, 1.6732] }
+
+    [PiAb.root]
+    default   = "wirth2004"
+    wirth2004 = { type = "wirth_roots", p = [1.0435, 1.0088, -8.15491, 4.08262, -0.28378, 0.34963, 0.2452] }
+    expansion = { type = "expansion",   p = [] }
+
+[PiSy]
+inherits       = "PiAb"
+wood_density   = 450.0
+root_expansion = [0.20, 0.50]
+branch_dry     = "FaSy"
+
+    [PiSy.meta]
+    species = "Pinus sylvestris"
+    source  = "Eckmuellner (2006)"
+
+    [PiSy.leaf]
+    default         = "eckmuellner2006"
+    eckmuellner2006 = { type = "crown_log", p = [-1.014071, 1.9365, -0.9844, 0.0, 0.0, 0.0] }
+
+    [PiSy.branch]
+    default         = "eckmuellner2006"
+    eckmuellner2006 = { type = "crown_log", p = [-1.679375, 1.9534, -0.4710, 0.0, 0.0, 0.0] }
+
+    [PiSy.root]
+    default   = "expansion"
+    expansion = { type = "expansion", p = [] }
+
+[LaDe]
+inherits       = "PiAb"
+wood_density   = 477.0
+root_expansion = [0.20, 1.00]
+branch_dry     = "FaSy"
+
+    [LaDe.meta]
+    species = "Larix decidua"
+    source  = "Rubatscher et al. (2006)"
+
+    [LaDe.leaf]
+    default    = "rubatscher"
+    rubatscher = { type = "crown_log", p = [-2.663217, 1.537, 0.0, 0.593, 0.0, 0.0] }
+
+    [LaDe.branch]
+    default    = "rubatscher"
+    rubatscher = { type = "crown_log", p = [-2.268217, 2.032, 0.0, 0.873, 0.0, 0.0] }
+
+    [LaDe.root]
+    default   = "expansion"
+    expansion = { type = "expansion", p = [] }
+
+# ==============================================================================
+# LAUBBAUMARTEN & GRUPPEN MIT EIGENEN GLEICHUNGEN
+# ==============================================================================
+
+[FaSy]
+wood_density    = 561.0
+bark_density    = 579.0
+carbon_fraction = 0.485
+crown_base      = [-0.5478, -0.1094, -0.0023]
+root_expansion  = [0.20, 1.00]
+
+    [FaSy.meta]
+    species = "Fagus sylvatica"
+    source  = "Wutzler et al. (2008), Gschwantner & Schadauer, Ledermann & Neumann, Hochbichler"
+
+    [FaSy.leaf]
+    default     = "wutzler2008"
+    wutzler2008 = { type = "allometric", p = [0.0377, 2.43, -0.913] }
+
+    [FaSy.branch]
+    default     = "wutzler2008"
+    wutzler2008 = { type = "allometric", p = [0.123, 3.09, -1.17] }
+    gschwantner = { type = "crown_log",  p = [-8.99026, 3.76340, 0.15215, 0.59888, 0.0, 0.0] }
+    ledermann   = { type = "crown_log",  p = [-3.128268, 2.55679, 0.0, 0.6002, -0.10922, 0.0] }
+    hochbichler = { type = "crown_log",  p = [-3.491351, 3.42980, 0.58221, -0.94158, 0.0, 0.0] }
+
+    [FaSy.branch_dry]
+    default = "none"
+    none    = { type = "zero", p = [] }
+
+    [FaSy.root]
+    default     = "wutzler2008"
+    wutzler2008 = { type = "allometric_d", p = [0.0282, 2.39] }
+    expansion   = { type = "expansion",    p = [] }
+
+[QueX]
+inherits     = "FaSy"
+wood_density = 579.0
+
+    [QueX.meta]
+    species = "Quercus spp."
+    source  = "Ledermann & Neumann, Gschwantner & Schadauer, Krejza et al. (2017)"
+
+    [QueX.leaf]
+    default    = "allometric"
+    allometric = { type = "allometric", p = [0.025, 2.43, -0.913] }
+    krejza2017 = { type = "albrektson", p = [0.033594, 1.053242, 0.117719] }
+
+    [QueX.branch]
+    default     = "ledermann"
+    ledermann   = { type = "crown_log", p = [-1.04742, 1.94446, 0.0, 1.2137, 0.0, 0.0] }
+    gschwantner = { type = "crown_log", p = [-7.007252, 4.08950, -0.98244, 0.28758, 0.0, 0.0] }
+
+[CaBe]
+inherits     = "FaSy"
+wood_density = 609.0
+
+    [CaBe.meta]
+    species = "Carpinus betulus"
+    source  = "Ledermann & Neumann, Gschwantner & Schadauer"
+
+    [CaBe.branch]
+    default     = "ledermann"
+    ledermann   = { type = "crown_log", p = [-3.537582, 2.82809, 0.0, 0.93180, 0.0, 0.0] }
+    gschwantner = { type = "crown_log", p = [-8.361067, 3.62069, 0.31751, 0.58391, 0.0, 0.0] }
+
+[FraX]
+inherits     = "FaSy"
+wood_density = 582.0
+leaf         = "QueX"
+
+    [FraX.meta]
+    species = "Fraxinus spp."
+    source  = "Gschwantner & Schadauer"
+
+    [FraX.branch]
+    default     = "gschwantner"
+    gschwantner = { type = "crown_log", p = [-8.975551, 3.28360, 0.83335, 1.32930, 0.0, 0.0] }
+
+[BrHX]
+inherits = "FaSy"
+
+    [BrHX.meta]
+    species = "Broadleaved Hardwood"
+    source  = "Gschwantner & Schadauer"
+
+    [BrHX.branch]
+    default     = "gschwantner"
+    gschwantner = { type = "crown_log", p = [-5.839803, 3.16964, -0.38339, 0.30901, 0.0, 0.0] }
+
+[PopX]
+inherits     = "FaSy"
+wood_density = 359.0
+
+    [PopX.meta]
+    species = "Populus spp."
+    source  = "Gschwantner & Schadauer"
+
+    [PopX.branch]
+    default     = "gschwantner"
+    gschwantner = { type = "crown_log", p = [-8.795301, 3.92213, -0.39490, 0.68806, 0.0, 0.0] }
+
+[BrSX]
+inherits     = "FaSy"
+wood_density = 470.0
+leaf         = "QueX"
+
+    [BrSX.meta]
+    species = "Broadleaved Softwood"
+    source  = "Gschwantner & Schadauer"
+
+    [BrSX.branch]
+    default     = "gschwantner"
+    gschwantner = { type = "crown_log", p = [-6.161938, 2.57295, 0.22986, 0.87237, 0.0, 0.0] }
+
+# ==============================================================================
+# WEITERE NADELBAUMARTEN (mit `inherits` + Ausnahmen)
+# ==============================================================================
+
+[AbAl]
+inherits     = "PiAb"
+wood_density = 361.0
+meta         = { species = "Abies alba", source = "Assigned to Picea abies; wood density 361 kg/m3" }
+
+[PiNi]
+inherits     = "PiSy"
+wood_density = 494.0
+meta         = { species = "Pinus nigra", source = "Assigned to Pinus sylvestris; wood density 494 kg/m3" }
+
+[PiCe]
+inherits       = "PiSy"
+wood_density   = 364.0
+root_expansion = [0.20, 0.40]
+meta           = { species = "Pinus cembra", source = "Assigned to Pinus sylvestris; wood density 364 kg/m3" }
+
+[PiSt]
+inherits       = "PiSy"
+wood_density   = 337.0
+root_expansion = [0.20, 0.40]
+meta           = { species = "Pinus strobus", source = "Assigned to Pinus sylvestris; wood density 337 kg/m3" }
+
+[PsMe]
+inherits     = "PiAb"
+wood_density = 414.0
+meta         = { species = "Pseudotsuga menziesii", source = "Assigned to Picea abies; wood density 414 kg/m3" }
+
+[Coni]
+inherits = "PiAb"
+meta     = { species = "Coniferous (generic)", source = "Assigned to Picea abies" }
+
+[PicX]
+inherits = "PiAb"
+meta     = { species = "Picea spp.", source = "Assigned to Picea abies" }
+
+[AbiX]
+inherits = "AbAl"
+meta     = { species = "Abies spp.", source = "Assigned to Abies alba" }
+
+[LarX]
+inherits = "LaDe"
+meta     = { species = "Larix spp.", source = "Assigned to Larix decidua" }
+
+[PinX]
+inherits = "PiSy"
+meta     = { species = "Pinus spp.", source = "Assigned to Pinus sylvestris" }
+
+[PiMu]
+inherits = "PiSy"
+meta     = { species = "Pinus mugo", source = "Assigned to Pinus sylvestris" }
+
+[TaBa]
+inherits     = "PiAb"
+wood_density = 584.0
+meta         = { species = "Taxus baccata", source = "Assigned to Picea abies; wood density 584 kg/m3" }
+
+# ==============================================================================
+# WEITERE LAUBBAUMARTEN (mit `inherits` + Ausnahmen)
+# ==============================================================================
+
+[AceX]
+inherits     = "FaSy"
+wood_density = 521.0
+branch       = "BrHX"
+meta         = { species = "Acer spp.", source = "Leaf/root: Fagus sylvatica; Branch: Broadleaved Hardwood" }
+
+[UlmX]
+inherits     = "FaSy"
+wood_density = 558.0
+branch       = "BrHX"
+meta         = { species = "Ulmus spp.", source = "Leaf/root: Fagus sylvatica; Branch: Broadleaved Hardwood" }
+
+[CaSa]
+inherits     = "FaSy"
+wood_density = 496.0
+leaf         = "QueX"
+branch       = "BrHX"
+meta         = { species = "Castanea sativa", source = "Leaf: Quercus; Branch: Broadleaved Hardwood" }
+
+[RoPs]
+inherits     = "CaBe"
+wood_density = 644.0
+leaf         = "QueX"
+branch       = "BrHX"
+meta         = { species = "Robinia pseudoacacia", source = "Leaf: Quercus; Branch: Broadleaved Hardwood" }
+
+[SorX]
+inherits     = "CaBe"
+wood_density = 505.0
+leaf         = "QueX"
+branch       = "BrHX"
+meta         = { species = "Sorbus spp.", source = "Leaf: Quercus; Branch: Broadleaved Hardwood" }
+
+[PruX]
+inherits     = "CaBe"
+wood_density = 491.0
+branch       = "BrHX"
+meta         = { species = "Prunus spp.", source = "Leaf: Fagus; Branch: Broadleaved Hardwood" }
+
+[PrAv]
+inherits     = "FraX"
+wood_density = 491.0
+leaf         = "FaSy"
+branch       = "BrHX"
+meta         = { species = "Prunus avium", source = "Leaf: Fagus; Branch: Broadleaved Hardwood" }
+
+[SoTo]
+inherits     = "FraX"
+wood_density = 588.0
+branch       = "BrHX"
+meta         = { species = "Sorbus torminalis", source = "Leaf: Quercus; Branch: Broadleaved Hardwood" }
+
+[SoAu]
+inherits     = "FraX"
+wood_density = 505.0
+branch       = "BrHX"
+meta         = { species = "Sorbus aucuparia", source = "Leaf: Quercus; Branch: Broadleaved Hardwood" }
+
+[BetX]
+inherits     = "FaSy"
+wood_density = 551.0
+leaf         = "QueX"
+branch       = "BrHX"
+meta         = { species = "Betula spp.", source = "Leaf: Quercus; Branch: Broadleaved Hardwood" }
+
+[AlGl]
+inherits     = "FaSy"
+wood_density = 424.0
+branch       = "BrSX"
+meta         = { species = "Alnus glutinosa", source = "Leaf: Fagus; Branch: Broadleaved Softwood" }
+
+[AlIn]
+inherits     = "AlGl"
+leaf         = "QueX"
+meta         = { species = "Alnus incana", source = "Leaf: Quercus; Branch: Broadleaved Softwood" }
+
+[TilX]
+inherits     = "FaSy"
+wood_density = 444.0
+branch       = "BrSX"
+meta         = { species = "Tilia spp.", source = "Leaf: Fagus; Branch: Broadleaved Softwood" }
+
+[PoTr]
+inherits     = "PopX"
+wood_density = 396.0
+leaf         = "QueX"
+meta         = { species = "Populus tremula", source = "Leaf: Quercus; Branch: Populus" }
+
+[PoAl]
+inherits = "PopX"
+leaf     = "QueX"
+meta     = { species = "Populus alba", source = "Leaf: Quercus; Branch: Populus" }
+
+[PoNi]
+inherits = "PopX"
+meta     = { species = "Populus nigra", source = "Assigned to Populus spp." }
+
+[SalX]
+inherits     = "BrSX"
+wood_density = 470.0
+meta         = { species = "Salix spp.", source = "Assigned to Broadleaved Softwood" }
+
+[BroX]
+inherits = "FaSy"
+meta     = { species = "Broadleaved (generic)", source = "Assigned to Fagus sylvatica" }
+
+[JuRe]
+inherits     = "QueX"
+wood_density = 552.0
+branch       = "BrHX"
+meta         = { species = "Juglans regia", source = "Leaf: Quercus; Branch: Broadleaved Hardwood" }
+
+[JuNi]
+inherits     = "JuRe"
+wood_density = 489.0
+meta         = { species = "Juglans nigra", source = "Leaf: Quercus; Branch: Broadleaved Hardwood" }
+
+[OstX]
+inherits = "CaBe"
+leaf     = "QueX"
+branch   = "BrHX"
+meta     = { species = "Ostrya carpinifolia", source = "Leaf: Quercus; Branch: Broadleaved Hardwood" }
+
+[MalX]
+inherits     = "QueX"
+wood_density = 599.0
+branch       = "BrHX"
+meta         = { species = "Malus spp.", source = "Leaf: Quercus; Branch: Broadleaved Hardwood" }
+
+[PyrX]
+inherits = "MalX"
+meta     = { species = "Pyrus spp.", source = "Leaf: Quercus; Branch: Broadleaved Hardwood" }
+
+[BusX]
+inherits     = "CaBe"
+wood_density = 561.0
+leaf         = "QueX"
+branch       = "BrHX"
+meta         = { species = "Shrubs / Bushes", source = "Leaf: Quercus; Branch: Broadleaved Hardwood" }
+
+[AlVi]
+inherits     = "BrSX"
+wood_density = 424.0
+meta         = { species = "Alnus viridis", source = "Leaf: Quercus; Branch: Broadleaved Softwood" }
