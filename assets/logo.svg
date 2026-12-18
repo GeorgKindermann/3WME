@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 110" width="330" height="330">
+  <defs>
+    <!-- 4x5 Grundform mit eingekerbter Rückenlinie (Zentrum bei x=20, y=25) -->
+    <g id="glyph" fill="#000000">
+      <!-- Obere Reihe (4 Kästchen) -->
+      <rect x="0.7"  y="0.7"  width="8.6" height="8.6" rx="2.2"/>
+      <rect x="10.7" y="0.7"  width="8.6" height="8.6" rx="2.2"/>
+      <rect x="20.7" y="0.7"  width="8.6" height="8.6" rx="2.2"/>
+      <rect x="30.7" y="0.7"  width="8.6" height="8.6" rx="2.2"/>
+      <!-- Rechte obere Flanke -->
+      <rect x="30.7" y="10.7" width="8.6" height="8.6" rx="2.2"/>
+      <!-- Mittelbalken (2 innere Kästchen -> Rücken-Pixel x=30.7 weggelassen) -->
+      <rect x="10.7" y="20.7" width="8.6" height="8.6" rx="2.2"/>
+      <rect x="20.7" y="20.7" width="8.6" height="8.6" rx="2.2"/>
+      <!-- Rechte untere Flanke -->
+      <rect x="30.7" y="30.7" width="8.6" height="8.6" rx="2.2"/>
+      <!-- Untere Reihe (4 Kästchen) -->
+      <rect x="0.7"  y="40.7" width="8.6" height="8.6" rx="2.2"/>
+      <rect x="10.7" y="40.7" width="8.6" height="8.6" rx="2.2"/>
+      <rect x="20.7" y="40.7" width="8.6" height="8.6" rx="2.2"/>
+      <rect x="30.7" y="40.7" width="8.6" height="8.6" rx="2.2"/>
+    </g>
+  </defs>
+
+  <!-- 1. Links oben: "3" (0 Grad) -->
+  <use href="#glyph" transform="translate(5, 5)"/>
+
+  <!-- 2. Rechts oben: "W" (+90 Grad) -->
+  <use href="#glyph" transform="translate(60, 0) rotate(90 20 25)"/>
+
+  <!-- 3. Links unten: "M" (-90 Grad) -->
+  <use href="#glyph" transform="translate(10, 60) rotate(-90 20 25)"/>
+
+  <!-- 4. Rechts unten: "E" (180 Grad) -->
+  <use href="#glyph" transform="translate(65, 55) rotate(180 20 25)"/>
+</svg>

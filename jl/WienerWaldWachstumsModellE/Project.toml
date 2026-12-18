@@ -1,0 +1,15 @@
+name = "WienerWaldWachstumsModellE"
+uuid = "f8edecde-e9fa-4ff6-ab6d-5de95eec86c7"
+version = "0.1.0"
+authors = ["Georg Kindermann"]
+
+[deps]
+DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Roots = "f2b01f46-fcfa-551c-844a-d8ac1e96c665"
+TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
+
+[compat]
+DataFrames = "1"
+Roots = "3.0.16"
+julia = "1.9"
