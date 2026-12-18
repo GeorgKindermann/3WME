@@ -178,6 +178,10 @@ calc_h_avg(h100::Real, ::Nothing) = float(h100)
 calc_dbh(age::Real, si::Real, p::NTuple{3}) = max(0.0, p[1] * age^p[2] * si^p[3] - 1.3)
 calc_dbh(::Real, ::Real, ::Nothing)         = NaN
 
+calc_dr(age::Real, si::Real, p::NTuple{3}) = max(0.0, p[1] * age^p[2] * si^p[3])
+calc_dr(::Real, ::Real, ::Nothing)         = NaN
+
+
 struct SiteSpec{R <: Union{RatioModel, Nothing}} <: AbstractGrowthModel
     code::Symbol
     si::Float64
@@ -219,6 +223,9 @@ calc_h_avg(s::SiteSpec, h100::Real) = calc_h_avg(h100, s.h_ratio)
 
 calc_dbh(s::SiteSpec, age::Real) = 
     isnothing(s.dbh_coef) ? NaN : max(0.0, s.dbh_coef[1] * age^s.dbh_coef[2] - 1.3)
+
+calc_dr(s::SiteSpec, age::Real) =
+    isnothing(s.dbh_coef) ? NaN : max(0.0, s.dbh_coef[1] * age^s.dbh_coef[2])
 
 vAtHeight(::Nothing, height) = NaN
 uDgzMax(ch::NTuple{4}, ::Nothing; ageScale = 100.0) = NaN
