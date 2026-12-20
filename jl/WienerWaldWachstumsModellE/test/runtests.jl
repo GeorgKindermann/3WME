@@ -38,7 +38,7 @@ using WienerWaldWachstumsModellE
         @test haskey(params, :AbAl)
 
         tsp = get_taper_species(:PiAb)
-        @test dbh_to_dr(30.0, 20.0) ≈ 31.3
+        @test dbh_to_dr(tsp, 30.0, 20.0) ≈ 31.3
         @test dr_to_dbh(31.3, 20.0) ≈ 30.0
         @test dr_to_dbh(1.0, 0.8) == 0.0
 
@@ -75,9 +75,15 @@ using WienerWaldWachstumsModellE
         @test v_lo < v_ob < v_hi
 
         # Jungbaum-Grenzfall H < 1.3 m
-        tp_young = TaperProfile(tsp, 0.9, dbh_to_dr(0.0, 0.9))
+        tp_young = TaperProfile(tsp, 0.9, dbh_to_dr(tsp, 0.0, 0.9))
         @test single_tree_volume(tp_young) > 0.0
         @test 0.2 < form_factor(tp_young) < 1.0
+
+        # Jungwuschsstetigkeit
+        @test tsp.dt_max ≈ 0.80
+        @test get_taper_species(:FaSy).dt_max ≈ 0.35
+        @test form_factor(TaperProfile(tsp, 1.299, dbh_to_dr(tsp, 0.0, 1.299))) ≈
+              form_factor(TaperProfile(tsp, 1.301, dbh_to_dr(tsp, 0.0, 1.301))) atol=1e-2
     end
 
     # ==========================================================================

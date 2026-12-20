@@ -1,6 +1,5 @@
 using TOML, Roots
 
-# Nur definieren, falls nicht schon im Hauptmodul vorhanden
 if !@isdefined(SpeciesMeta)
     struct SpeciesMeta
         species::String
@@ -17,6 +16,7 @@ end
 struct TaperSpecies
     code::Symbol
     meta::SpeciesMeta
+    dt_max::Float64
     hip::NTuple{2, Float64}
     b::NTuple{3, Float64}
     c2::NTuple{3, Float64}
@@ -47,6 +47,7 @@ function parse_taper_species(code::Symbol, raw::Dict, raw_all::Dict)
     return TaperSpecies(
         code,
         parse_meta(raw),
+        Float64(get(raw, "dt_max", 0.8)),
         NTuple{2, Float64}(raw["hip"]),
         NTuple{3, Float64}(raw["b"]),
         NTuple{3, Float64}(raw["c2"]),
@@ -72,12 +73,6 @@ function initTaperParams!(file::String = default_taper_params_path())
     return merge!(empty!(TAPER_PARAMS), parsed)
 end
 
-"""
-    get_taper_species(code::Union{Symbol, AbstractString}) -> TaperSpecies
-
-Returns the `TaperSpecies` parameter record (including resolved bark coefficients and
-relative residual standard deviations `sigma_v`, `sigma_d`) for the given species code.
-"""
 function get_taper_species(code::Symbol; params = TAPER_PARAMS)
     params === TAPER_PARAMS && isempty(params) && initTaperParams!()
     haskey(params, code) || error("Unknown taper species :$code. Available: $(join(sort!(collect(keys(params))), ", "))")
@@ -87,71 +82,42 @@ end
 get_taper_species(code::AbstractString; params = TAPER_PARAMS) =
     get_taper_species(Symbol(strip(code)); params)
 
-"""
-    list_taper_species(; io::IO = stdout)
-
-Prints a formatted table of all available stem taper species, their relative volume
-and diameter standard deviations (`σ_V`, `σ_d`), and data sources.
-"""
 function list_taper_species(; params = TAPER_PARAMS, io::IO = stdout)
     params === TAPER_PARAMS && isempty(params) && initTaperParams!()
     codes = sort!(collect(keys(params)))
     w_code = max(4, maximum(length(string(c)) for c in codes; init=4))
     w_spec = max(7, maximum(length(params[c].meta.species) for c in codes; init=7))
-    println(io, rpad("Code", w_code), " | ", rpad("Species", w_spec), " | σ_V    | σ_d    | Source")
-    println(io, "-"^(w_code + w_spec + 45))
+    println(io, rpad("Code", w_code), " | ", rpad("Species", w_spec), " | d_t,max | σ_V    | σ_d    | Source")
+    println(io, "-"^(w_code + w_spec + 55))
     for c in codes
         sp = params[c]
-        sv = isnan(sp.sigma_v) ? "  -   " : rpad(round(sp.sigma_v, digits=4), 6)
-        sd = isnan(sp.sigma_d) ? "  -   " : rpad(round(sp.sigma_d, digits=4), 6)
-        println(io, rpad(string(c), w_code), " | ", rpad(sp.meta.species, w_spec), " | ", sv, " | ", sd, " | ", sp.meta.source)
+        dt_s = rpad(round(sp.dt_max, digits=2), 7)
+        sv   = isnan(sp.sigma_v) ? "  -   " : rpad(round(sp.sigma_v, digits=4), 6)
+        sd   = isnan(sp.sigma_d) ? "  -   " : rpad(round(sp.sigma_d, digits=4), 6)
+        println(io, rpad(string(c), w_code), " | ", rpad(sp.meta.species, w_spec), " | ", dt_s, " | ", sv, " | ", sd, " | ", sp.meta.source)
     end
 end
 
 # Gütemaße & Schätzrahmen
-"""
-    sigma_volume(sp::TaperSpecies) -> Float64
-
-Returns the relative standard deviation (`σ_V`) of single-tree volume predictions.
-"""
 sigma_volume(sp::TaperSpecies)   = sp.sigma_v
-
-"""
-    sigma_diameter(sp::TaperSpecies) -> Float64
-
-Returns the relative standard deviation (`σ_d`) of stem diameter predictions at `0.3 * H`.
-"""
 sigma_diameter(sp::TaperSpecies) = sp.sigma_d
 
-"""
-    volume_range(sp::TaperSpecies, v_est::Real; k::Real = 1.96) -> Tuple{Float64, Float64}
-
-Returns the lower and upper prediction interval `(v_low, v_high)` around an estimated
-volume `v_est` based on `± k * sigma_v` (default `k = 1.96` for ~95% interval).
-"""
 volume_range(sp::TaperSpecies, v_est::Real; k::Real = 1.96) =
     (v_est * max(0.0, 1.0 - k * sp.sigma_v), v_est * (1.0 + k * sp.sigma_v))
 
-"""
-    diameter_range(sp::TaperSpecies, d_est::Real; k::Real = 1.96) -> Tuple{Float64, Float64}
-
-Returns the lower and upper prediction interval `(d_low, d_high)` around an estimated
-diameter `d_est` based on `± k * sigma_d` (default `k = 1.96` for ~95% interval).
-"""
 diameter_range(sp::TaperSpecies, d_est::Real; k::Real = 1.96) =
     (d_est * max(0.0, 1.0 - k * sp.sigma_d), d_est * (1.0 + k * sp.sigma_d))
 
 # Hilfsfunktionen & Schaftprofil
-terminal_diameter(H::Real) = H >= 1.3 ? 0.8 : 0.1 + 0.7 * (1.0 - ((1.3 - H) / 1.3)^2)
+function terminal_diameter(H::Real, dt_max::Real = 0.8)
+    dt_0 = min(0.1, 0.25 * Float64(dt_max))
+    return H >= 1.3 ? Float64(dt_max) : dt_0 + (Float64(dt_max) - dt_0) * (1.0 - ((1.3 - H) / 1.3)^2)
+end
+
+terminal_diameter(sp::TaperSpecies, H::Real) = terminal_diameter(H, sp.dt_max)
+
 _plogis(x::Float64) = 1.0 / (1.0 + exp(-x))
 
-"""
-    TaperProfile(sp::TaperSpecies, H::Real, dr::Real; max_c0_factor = 1.8)
-    TaperProfile(code::Union{Symbol, AbstractString}, H::Real, dr::Real; kwargs...)
-
-Constructs a `C¹`-continuous composite power-function stem taper profile from total tree
-height `H` [m] and reference diameter `dr` [cm].
-"""
 struct TaperProfile
     H::Float64     # Total tree height [m]
     dr::Float64    # Reference diameter [cm]
@@ -171,31 +137,19 @@ function TaperProfile(sp::TaperSpecies, H_in::Real, dr_in::Real; max_c0_factor::
     H  = Float64(H_in)
     dr = Float64(dr_in)
     H <= 0.0 && error("Tree height H must be > 0")
+    dr <= 0.0 && error("Reference diameter dr must be > 0")
 
-    dt = terminal_diameter(H)
-    hw = clamp(sp.hip[1] * (1.0 + H)^sp.hip[2] - sp.hip[1], 0.05, 0.5 * H)
+    dt = terminal_diameter(H, sp.dt_max)
+    hw = clamp(sp.hip[1] * (1.0 + H)^sp.hip[2] - sp.hip[1], 0.01 * H, 0.85 * H)
 
-    b_exp  = _plogis(sp.b[1]  + sp.b[2]  / max(0.1, H) + sp.b[3]  * log1p(dr))
-    c2_exp = _plogis(sp.c2[1] + sp.c2[2] * log1p(H)    + sp.c2[3] * log1p(dr))
+    H_eff  = max(1.3, H)
+    b_exp  = _plogis(sp.b[1]  + sp.b[2]  / H_eff    + sp.b[3]  * log1p(dr))
+    c2_exp = _plogis(sp.c2[1] + sp.c2[2] * log1p(H) + sp.c2[3] * log1p(dr))
     limit_c0 = max_c0_factor * dr
 
-    if H < 1.3
-        c0 = min(dt + H, limit_c0)
-        f_a(a_t) = begin
-            dw_t = a_t * (H - hw)^b_exp + dt
-            sw_t = -a_t * b_exp * (H - hw)^(b_exp - 1.0)
-            c1_t = sw_t / (c2_exp * hw^(c2_exp - 1.0))
-            return (dw_t - c1_t * hw^c2_exp) - c0
-        end
-        a  = find_zero(f_a, (1e-5, max(1.0, c0 * 5.0)), Bisection())
-        dw = a * (H - hw)^b_exp + dt
-        sw = -a * b_exp * (H - hw)^(b_exp - 1.0)
-        c1 = sw / (c2_exp * hw^(c2_exp - 1.0))
-        return TaperProfile(H, dr, hw, c0, dw, dt, a, b_exp, c1, c2_exp, sp.bark)
-    end
-
-    h1 = 1.3
-    d1 = max(dt, dr - 1.3)
+    # Knickfreier Jungwuchs-Übergang über skalierte Ankerhöhe h1
+    h1 = min(1.3, (1.3 / 1.6) * H)
+    d1 = max(dt, dr - h1)
 
     if h1 <= hw
         omega = (b_exp * hw) / (c2_exp * (H - hw)) * (1.0 - (h1 / hw)^c2_exp)
@@ -208,18 +162,26 @@ function TaperProfile(sp::TaperSpecies, H_in::Real, dr_in::Real; max_c0_factor::
         if c0 > limit_c0
             c0 = limit_c0
             f_c2(c2_t) = begin
-                om = (b_exp * hw) / (c2_t * (H - hw)) * (1.0 - (h1 / hw)^c2_t)
+                om  = (b_exp * hw) / (c2_t * (H - hw)) * (1.0 - (h1 / hw)^c2_t)
                 tdw = (d1 + dt * om) / (1.0 + om)
                 ta  = (tdw - dt) / (H - hw)^b_exp
                 tsw = -ta * b_exp * (H - hw)^(b_exp - 1.0)
                 return tdw - (tsw / (c2_t * hw^(c2_t - 1.0))) * hw^c2_t - limit_c0
             end
-            c2_exp = find_zero(f_c2, (0.01, 1.0), Bisection())
-            omega  = (b_exp * hw) / (c2_exp * (H - hw)) * (1.0 - (h1 / hw)^c2_exp)
-            dw = (d1 + dt * omega) / (1.0 + omega)
-            a  = (dw - dt) / (H - hw)^b_exp
-            sw = -a * b_exp * (H - hw)^(b_exp - 1.0)
-            c1 = sw / (c2_exp * hw^(c2_exp - 1.0))
+            el, eh = f_c2(0.01), f_c2(1.0)
+            if sign(el) != sign(eh)
+                c2_exp = find_zero(f_c2, (0.01, 1.0), Bisection())
+                omega  = (b_exp * hw) / (c2_exp * (H - hw)) * (1.0 - (h1 / hw)^c2_exp)
+                dw = (d1 + dt * omega) / (1.0 + omega)
+                a  = (dw - dt) / (H - hw)^b_exp
+                sw = -a * b_exp * (H - hw)^(b_exp - 1.0)
+                c1 = sw / (c2_exp * hw^(c2_exp - 1.0))
+            else
+                c2_exp = 1.0
+                c1 = (d1 - c0) / h1
+                dw = c0 + c1 * hw
+                a  = (dw - dt) / (H - hw)^b_exp
+            end
         end
     else
         a  = (d1 - dt) / (H - h1)^b_exp
@@ -247,13 +209,6 @@ function double_bark_thickness(p::TaperProfile, d_ob::Real)
     return max(0.0, α + β * d_ob + γ * d_ob^2)
 end
 
-"""
-    diameter_at_height(p::TaperProfile, h::Real; bark::Bool = true) -> Float64
-    diameter_at_height(sp::TaperSpecies, H::Real, dr::Real, h::Real; bark::Bool = true) -> Float64
-
-Calculates stem diameter [cm] at height `h` [m], either over bark (`bark = true`) or
-under bark (`bark = false`).
-"""
 function diameter_at_height(p::TaperProfile, h::Real; bark::Bool = true)
     (h < 0.0 || h > p.H) && return 0.0
     d_ob = h <= p.hw ? p.c0 + p.c1 * h^p.c2 : p.a * (p.H - h)^p.b + p.dt
@@ -263,12 +218,6 @@ end
 diameter_at_height(sp::TaperSpecies, H::Real, dr::Real, h::Real; bark::Bool = true) =
     diameter_at_height(TaperProfile(sp, H, dr), h; bark)
 
-"""
-    segment_volume(p::TaperProfile, h1::Real, h2::Real; bark::Bool = true) -> Float64
-
-Analytically integrates stem volume [m³] between heights `h1` [m] and `h2` [m],
-either over bark (`bark = true`) or under bark (`bark = false`).
-"""
 function segment_volume(p::TaperProfile, h1::Real, h2::Real; bark::Bool = true)
     hs = max(0.0, min(p.H, Float64(h1)))
     he = max(0.0, min(p.H, Float64(h2)))
@@ -309,31 +258,22 @@ function segment_volume(p::TaperProfile, h1::Real, h2::Real; bark::Bool = true)
                 sum_z1 += A[n + 1] * bc * z1^(k * p.b + 1.0)
                 sum_z2 += A[n + 1] * bc * z2^(k * p.b + 1.0)
             end
-          return (pi / 40000.0) * (sum_z1 - sum_z2)
+            return (pi / 40000.0) * (sum_z1 - sum_z2)
         end
     end
 end
 
-"""
-    form_factor(p::TaperProfile; bark::Bool = true) -> Float64
-    form_factor(sp::TaperSpecies, H::Real, dr::Real; bark::Bool = true) -> Float64
-
-Calculates the reference form factor `f_r` (volume divided by reference cylinder `π/4 * dr² * H`),
-either over bark (`bark = true`) or under bark (`bark = false`).
-"""
 function form_factor(p::TaperProfile; bark::Bool = true)
-v_tot = segment_volume(p, 0.0, p.H; bark)
-v_cyl = (pi / 40000.0) * p.dr^2 * p.H
-return v_tot / v_cyl
+    v_tot = segment_volume(p, 0.0, p.H; bark)
+    v_cyl = (pi / 40000.0) * p.dr^2 * p.H
+    return v_tot / v_cyl
 end
 form_factor(sp::TaperSpecies, H::Real, dr::Real; bark::Bool = true) =
-form_factor(TaperProfile(sp, H, dr); bark)
-              
-# Rechnet einen Zieldurchmesser ohne Rinde (d_ub) analytisch in Durchmesser mit Rinde (d_ob) um
+    form_factor(TaperProfile(sp, H, dr); bark)
+
 function _dub_to_dob(p::TaperProfile, d_ub::Float64)
     isnothing(p.bark) && error("No bark coefficients defined for this species")
     α, β, γ = p.bark
-    # Gleichung: γ * d_ob^2 - (1 - β) * d_ob + (α + d_ub) = 0
     if abs(γ) < 1e-12
         return (d_ub + α) / (1.0 - β)
     end
@@ -343,14 +283,6 @@ function _dub_to_dob(p::TaperProfile, d_ub::Float64)
     return (b_lin - sqrt(disc)) / (2.0 * γ)
 end
 
-# Höhe h [m] für einen gegebenen Zieldurchmesser d_target [cm] (Gl. 46), wahlweise mit/ohne Rinde
-"""
-    height_at_diameter(p::TaperProfile, d_target::Real; bark::Bool = true) -> Float64
-    height_at_diameter(sp::TaperSpecies, H::Real, dr::Real, d_target::Real; bark::Bool = true) -> Float64
-
-Analytically calculates the stem height [m] at which diameter reaches `d_target` [cm],
-either over bark (`bark = true`) or under bark (`bark = false`).
-"""
 function height_at_diameter(p::TaperProfile, d_target::Real; bark::Bool = true)
     d_ob = bark ? Float64(d_target) : _dub_to_dob(p, Float64(d_target))
 
@@ -358,68 +290,43 @@ function height_at_diameter(p::TaperProfile, d_target::Real; bark::Bool = true)
     d_ob <= p.dt && return p.H
 
     if d_ob >= p.dw
-        return clamp(((d_ob - p.c0) / p.c1)^(1.0 / p.c2), 0.0, p.hw)
+        return clamp(((d_ob - p.c0) / min(-1e-12, p.c1))^(1.0 / p.c2), 0.0, p.hw)
     else
-        return clamp(p.H - ((d_ob - p.dt) / p.a)^(1.0 / p.b), p.hw, p.H)
+        return clamp(p.H - ((d_ob - p.dt) / max(1e-12, p.a))^(1.0 / p.b), p.hw, p.H)
     end
 end
 
-# Komfort-Wrapper direkt für TaperSpecies
 height_at_diameter(sp::TaperSpecies, H::Real, dr::Real, d_target::Real; bark::Bool = true) =
     height_at_diameter(TaperProfile(sp, H, dr), d_target; bark)
 
-# Umrechnung DBH [cm] -> Referenz-Durchmesser dr [cm] (Gl. 2)
-"""
-    dbh_to_dr(dbh::Real, H::Real) -> Float64
-
-Converts diameter at breast height `dbh` [cm] and total tree height `H` [m] into the
-continuous reference diameter `d_r` [cm] (`DBH + 1.3` for `H ≥ 1.3 m`, or `d_t + H` for `H < 1.3 m`).
-"""
-function dbh_to_dr(dbh::Real, H::Real)
-    H < 1.3 && return terminal_diameter(H) + Float64(H)
-    return Float64(dbh) + 1.3
+# Umrechnung DBH [cm] -> Referenz-Durchmesser dr [cm] (mit artspezifischem dt_max)
+function dbh_to_dr(dbh::Real, H::Real, dt_max::Real)
+    dt = terminal_diameter(H, dt_max)
+    H < 1.3 && return dt + Float64(H)
+    return max(Float64(dbh), dt) + 1.3
 end
 
-# Umrechnung Referenz-Durchmesser dr [cm] -> DBH [cm]
-"""
-    dr_to_dbh(dr::Real, H::Real) -> Float64
+dbh_to_dr(sp::TaperSpecies, dbh::Real, H::Real) = dbh_to_dr(dbh, H, sp.dt_max)
+dbh_to_dr(code::Union{Symbol, AbstractString}, dbh::Real, H::Real; params = TAPER_PARAMS) =
+    dbh_to_dr(get_taper_species(code; params), dbh, H)
 
-Converts continuous reference diameter `dr` [cm] and total height `H` [m] into `DBH` [cm]
-(returns `0.0` for juvenile trees with `H < 1.3 m`).
-"""
 function dr_to_dbh(dr::Real, H::Real)
     H < 1.3 && return 0.0
     return max(0.0, Float64(dr) - 1.3)
 end
 
-# Einzelbaumvolumen [m³] direkt aus (H, dr, f_r)
 single_tree_volume(H::Real, dr::Real, f_r::Real) =
     (pi / 40000.0) * Float64(dr)^2 * Float64(H) * Float64(f_r)
 
-"""
-    single_tree_volume(p::TaperProfile; bark::Bool = true) -> Float64
-
-Calculates total single-tree stem volume [m³] from ground (`0.0`) to tree tip (`H`),
-over bark (`bark = true`) or under bark (`bark = false`).
-"""
 single_tree_volume(p::TaperProfile; bark::Bool = true) =
     segment_volume(p, 0.0, p.H; bark)
 
-# Stammzahl N [Stämme/ha] aus Vorrat V [m³/ha], Höhe H [m], dr [cm] und Formzahl f_r
-"""
-    stem_density(V::Real, H::Real, dr::Real, f_r::Real) -> Float64
-    stem_density(V::Real, p::TaperProfile; bark::Bool = true) -> Float64
-
-Calculates stand stem density `N` [trees/ha] from stand volume `V` [m³/ha] and single-tree
-volume derived from `(H, dr, f_r)` or a `TaperProfile`.
-"""
 function stem_density(V::Real, H::Real, dr::Real, f_r::Real)
     v_tree = single_tree_volume(H, dr, f_r)
     v_tree <= 0.0 && return 0.0
     return Float64(V) / v_tree
 end
 
-# Komfort-Methoden direkt mit TaperProfile oder TaperSpecies
 stem_density(V::Real, p::TaperProfile; bark::Bool = true) =
     stem_density(V, p.H, p.dr, form_factor(p; bark))
 
