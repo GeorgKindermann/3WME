@@ -35,8 +35,8 @@ end
 function _eval_taper_cm(dbh::Float64, H::Float64, hip_p::Vector{Float64}, b::Float64, c2::Float64, dt_max::Float64)
     dt   = _terminal_d(H, dt_max)
     hw   = clamp(hip_p[1] * (1.0 + H)^hip_p[2] - hip_p[1], 0.05, 0.85 * H)
-    c2_l = clamp(c2, 0.05, 0.95)
-    b_l  = clamp(b,  0.05, 0.95)
+    c2_l = clamp(c2, 0.08, 0.92)
+    b_l  = clamp(b,  0.08, 0.92)
 
     if 1.3 >= hw
         a  = (dbh - dt) / max(1e-6, H - 1.3)^b_l
@@ -95,6 +95,67 @@ function _fit_penalized_robust_logit(X::Matrix{Float64}, y::Vector{Float64}, bas
         sum(w .> 0.1) < 15 && break
     end
     return beta
+end
+
+function _balanced_dbh_weights(dbh::Vector{Float64}, mask::BitVector)
+    w = zeros(Float64, length(dbh))
+    idx = findall(mask)
+    isempty(idx) && return w
+    bins = round.(dbh[idx] ./ 5.0)
+    cnt  = countmap(bins)
+    for (k, i) in enumerate(idx)
+        w[i] = clamp(15.0 / (Float64(cnt[bins[k]])^0.7), 0.15, 8.0)
+    end
+    return w ./ mean(w[idx])
+end
+
+function _refine_vol_1pt(X_b::Matrix{Float64}, X_c2::Matrix{Float64},
+                         dbh::Vector{Float64}, H::Vector{Float64}, v_ref::Vector{Float64},
+                         hip_p::Vector{Float64}, dt_max::Float64,
+                         b_init::Vector{Float64}, c2_init::Vector{Float64}, base_w::Vector{Float64};
+                         lambda::Float64 = 0.015)
+    nb = length(b_init)
+    θ  = vcat(b_init, c2_init)
+    w  = copy(base_w)
+    active = findall(base_w .> 0.0)
+    isempty(active) && return (b_init, c2_init)
+
+    opt_idx = length(active) > 3500 ? active[round.(Int, range(1, length(active), length=3500))] : active
+
+    θ0 = vcat(b_init, c2_init)
+    θ  = copy(θ0)
+    for _ in 1:3
+        loss(p) = begin
+            bp  = p[1:nb]
+            c2p = p[nb+1:end]
+            s = 0.0
+            @inbounds for i in opt_idx
+                wi = w[i]
+                wi <= 0.0 && continue
+                b_val  = _plogis(dot(@view(X_b[i, :]), bp))
+                c2_val = _plogis(dot(@view(X_c2[i, :]), c2p))
+                prof   = _eval_taper_cm(dbh[i], H[i], hip_p, b_val, c2_val, dt_max)
+                vp     = _vol_cm(prof)
+                err    = vp > 0.0 ? log(vp / v_ref[i]) : 2.0
+                s     += wi * err^2
+            end
+            #pen = lambda * (sum(bp[2:end].^2) + sum(c2p[2:end].^2))
+            pen = 0.02 * sum((p .- θ0).^2)
+            return s + pen
+        end
+        res_opt = optimize(loss, θ, NelderMead(), Optim.Options(iterations=900, f_reltol=1e-6))
+        θ = Optim.minimizer(res_opt)
+
+        bp, c2p = θ[1:nb], θ[nb+1:end]
+        errs = [log(max(1e-8, _vol_cm(_eval_taper_cm(dbh[i], H[i], hip_p, _plogis(dot(@view(X_b[i, :]), bp)), _plogis(dot(@view(X_c2[i, :]), c2p)), dt_max))) / v_ref[i]) for i in active]
+        mad_v = median(abs.(errs .- median(errs))) * 1.4826
+        mad_v < 1e-6 && break
+        for (k, i) in enumerate(active)
+            u = errs[k] / (4.685 * mad_v)
+            w[i] = base_w[i] * (abs(u) < 1.0 ? (1.0 - u^2)^2 : 0.0)
+        end
+    end
+    return (θ[1:nb], θ[nb+1:end])
 end
 
 # ==============================================================================
@@ -278,13 +339,21 @@ function fit_taper_species(DF::DataFrame, species_id::Int;
         b = tree_params[1, :], c2 = tree_params[2, :], r = tree_params[3, :]
     )
     valid_q03 = 0.45 .<= D_fit.q03 .<= 1.15
-    w = Float64.((0.985 .<= D_fit.r .<= 1.015) .& valid_q03)
-    n_eff = max(10.0, sum(w .> 0))
+    bal_w     = _balanced_dbh_weights(D_fit.dbh, valid_q03)
+    w_init    = bal_w .* Float64.(0.985 .<= D_fit.r .<= 1.015)
+    n_eff     = max(10.0, sum(w_init .> 0))
 
     X_b  = hcat(ones(nrow(D_fit)), 1.0 ./ D_fit.h, log1p.(D_fit.dRef))
     X_c2 = hcat(ones(nrow(D_fit)), log1p.(D_fit.h), log1p.(D_fit.dRef))
-    b_coef  = round.(_fit_penalized_robust_logit(X_b,  D_fit.b,  w; lambda = 3.0 / n_eff), digits=4)
-    c2_coef = round.(_fit_penalized_robust_logit(X_c2, D_fit.c2, w; lambda = 3.0 / n_eff), digits=4)
+
+    b_init  = _fit_penalized_robust_logit(X_b,  D_fit.b,  w_init; lambda = 3.0 / n_eff)
+    c2_init = _fit_penalized_robust_logit(X_c2, D_fit.c2, w_init; lambda = 3.0 / n_eff)
+
+    # Direkte Verfeinerung auf dem relativen Volumenfehler (beseitigt Starkholz-Drift im Simulator!)
+    b_ref, c2_ref = _refine_vol_1pt(X_b, X_c2, D_fit.dbh, D_fit.h, D_fit.v, hip_coef, dt_max,
+                                    b_init, c2_init, bal_w; lambda = 0.015)
+    b_coef  = round.(b_ref,  digits=4)
+    c2_coef = round.(c2_ref, digits=4)
 
     # 5. Gütemaße sigma_v und sigma_d (99%-Quantilbereich der relativen Residuen)
     D_eval = D_fit[valid_q03, :]
