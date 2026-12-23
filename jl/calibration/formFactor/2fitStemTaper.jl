@@ -1,5 +1,5 @@
 using DataFrames, CSV, CodecBzip2
-using StatsBase, LsqFit, GLM, Interpolations, Integrals, Optim, LinearAlgebra, TOML
+using StatsBase, LsqFit, GLM, Interpolations, Integrals, Optim, LinearAlgebra, Random, TOML
 
 DF = open("stembranchchwood_2024-04-25.txt.bz2", "r") do io
     stream = Bzip2DecompressorStream(io)
@@ -10,12 +10,15 @@ end
 # 1. HILFSFUNKTIONEN
 # ==============================================================================
 
-_plogis(x::Float64) = 1.0 / (1.0 + exp(-x))
+_plogis(x::Float64) = 1.0 / (1.0 + exp(-clamp(x, -30.0, 30.0)))
 
 function _terminal_d(H::Float64, dt_max::Float64)
     dt_0 = min(0.1, 0.25 * dt_max)
     return H >= 1.3 ? dt_max : dt_0 + (dt_max - dt_0) * (1.0 - ((1.3 - H) / 1.3)^2)
 end
+
+_ref_d(dbh::Float64, H::Float64, dt_max::Float64) =
+    H >= 1.3 ? dbh + 1.3 : _terminal_d(H, dt_max) + H
 
 function _smooth_merge(D::DataFrame, i::Vector{Int})
     isempty(i) && return D
@@ -34,19 +37,23 @@ end
 
 function _eval_taper_cm(dbh::Float64, H::Float64, hip_p::Vector{Float64}, b::Float64, c2::Float64, dt_max::Float64)
     dt   = _terminal_d(H, dt_max)
-    hw   = clamp(hip_p[1] * (1.0 + H)^hip_p[2] - hip_p[1], 0.05, 0.85 * H)
+    dr   = _ref_d(dbh, H, dt_max)
+    # h1 = min(1.3, (1.3 / 1.6) * H) # Alte Variante (nur nutzen, falls Simulator diese hat)
+    h1   = H >= 2.0 ? 1.3 : 1.3 * (1.0 - ((2.0 - H) / 2.0)^2)
+    d1   = max(dt + 1e-4, dr - h1)
+    hw   = clamp(hip_p[1] * (1.0 + H)^hip_p[2] - hip_p[1], 0.01 * H, 0.85 * H)
     c2_l = clamp(c2, 0.08, 0.92)
     b_l  = clamp(b,  0.08, 0.92)
 
-    if 1.3 >= hw
-        a  = (dbh - dt) / max(1e-6, H - 1.3)^b_l
+    if h1 >= hw
+        a  = (d1 - dt) / max(1e-6, H - h1)^b_l
         dw = a * max(1e-6, H - hw)^b_l + dt
         sw = -a * b_l * max(1e-6, H - hw)^(b_l - 1.0)
         c1 = sw / (c2_l * hw^(c2_l - 1.0))
         c0 = dw - c1 * hw^c2_l
     else
-        omega = (b_l * hw) / (c2_l * (H - hw)) * (1.0 - (1.3 / hw)^c2_l)
-        dw = (dbh + dt * omega) / (1.0 + omega)
+        omega = (b_l * hw) / (c2_l * (H - hw)) * (1.0 - (h1 / hw)^c2_l)
+        dw = (d1 + dt * omega) / (1.0 + omega)
         a  = (dw - dt) / max(1e-6, H - hw)^b_l
         sw = -a * b_l * max(1e-6, H - hw)^(b_l - 1.0)
         c1 = sw / (c2_l * hw^(c2_l - 1.0))
@@ -64,6 +71,12 @@ function _vol_cm(p)
 end
 
 _d_at_h_cm(p, h) = h <= p.hw ? p.c0 + p.c1 * h^p.c2 : p.a * (p.H - h)^p.b + p.dt
+
+function _stratified_subsample(active::Vector{Int}, max_n::Int; seed::Int = 42)
+    length(active) <= max_n && return active
+    rng = MersenneTwister(seed)
+    return sort!(sample(rng, active, max_n; replace=false))
+end
 
 function _fit_penalized_robust_logit(X::Matrix{Float64}, y::Vector{Float64}, base_w::Vector{Float64};
                                      lambda::Float64 = 0.01, n_iter::Int = 6)
@@ -113,18 +126,20 @@ function _refine_vol_1pt(X_b::Matrix{Float64}, X_c2::Matrix{Float64},
                          dbh::Vector{Float64}, H::Vector{Float64}, v_ref::Vector{Float64},
                          hip_p::Vector{Float64}, dt_max::Float64,
                          b_init::Vector{Float64}, c2_init::Vector{Float64}, base_w::Vector{Float64};
-                         lambda::Float64 = 0.015)
+                         lambda_scale::Float64 = 1.5, ridge_scale::Float64 = 2.0)
     nb = length(b_init)
-    θ  = vcat(b_init, c2_init)
+    θ0 = vcat(b_init, c2_init)
+    θ  = copy(θ0)
     w  = copy(base_w)
     active = findall(base_w .> 0.0)
     isempty(active) && return (b_init, c2_init)
 
-    opt_idx = length(active) > 3500 ? active[round.(Int, range(1, length(active), length=3500))] : active
+    opt_idx   = _stratified_subsample(active, 3000)
+    n_eff_opt = max(10.0, sum(base_w[opt_idx]))
+    lambda    = lambda_scale / n_eff_opt
+    ridge_w   = ridge_scale / n_eff_opt
 
-    θ0 = vcat(b_init, c2_init)
-    θ  = copy(θ0)
-    for _ in 1:3
+    for _ in 1:2
         loss(p) = begin
             bp  = p[1:nb]
             c2p = p[nb+1:end]
@@ -139,11 +154,11 @@ function _refine_vol_1pt(X_b::Matrix{Float64}, X_c2::Matrix{Float64},
                 err    = vp > 0.0 ? log(vp / v_ref[i]) : 2.0
                 s     += wi * err^2
             end
-            #pen = lambda * (sum(bp[2:end].^2) + sum(c2p[2:end].^2))
-            pen = 0.02 * sum((p .- θ0).^2)
-            return s + pen
+            pen_anchor = lambda * sum((p .- θ0).^2)
+            pen_ridge  = ridge_w * (sum(bp[2:end].^2) + sum(c2p[2:end].^2))
+            return s + pen_anchor + pen_ridge
         end
-        res_opt = optimize(loss, θ, NelderMead(), Optim.Options(iterations=900, f_reltol=1e-6))
+        res_opt = optimize(loss, θ, LBFGS(), Optim.Options(iterations=150, f_reltol=1e-7))
         θ = Optim.minimizer(res_opt)
 
         bp, c2p = θ[1:nb], θ[nb+1:end]
@@ -178,7 +193,7 @@ function fit_taper_species(DF::DataFrame, species_id::Int;
         r.DBH > 0
     end
 
-    # Ausreißer-Vorfilterung (Schlankheitsgrad H/D in [25, 250])
+    # Ausreißer-Vorfilterung (Schlankheitsgrad H/D in)
     df = filter(df) do r
         hd = (r.H_total / 10.0) / (r.DBH / 1000.0)
         25.0 <= hd <= 250.0
@@ -245,7 +260,7 @@ function fit_taper_species(DF::DataFrame, species_id::Int;
     d.d0  = vec(maximum(coalesce.(Matrix(d[:, 2:end]), 0.0), dims=2))
     d.du1 = vec(maximum(coalesce.(Matrix(d), 0.0), dims=2))
 
-    # 3. Glättung und Inflexionspunkt H_ip (mit Monotonie-Nebenbedingung)
+    # 3. Glättung und Inflexionspunkt H_ip (mit biologisch plausiblen Grenzen)
     x_s = coalesce.(collect(Matrix(d[:, 3:end])'), NaN)
     y_s = vcat(repeat(h_grid[3:end], 1, nrow(ht)), collect(Matrix(ht)'))
     y_s[isnan.(x_s)] .= NaN
@@ -299,8 +314,10 @@ function fit_taper_species(DF::DataFrame, species_id::Int;
 
     loss_hip(p) = begin
         a_t, b_t = p[1], p[2]
-        (a_t <= 0.05 || a_t >= 20.0 || b_t <= 0.02 || b_t >= 1.15) && return 1e15
-        (a_t * b_t > 0.85) && return 1e15 + 1e6 * (a_t * b_t - 0.85)^2
+        (a_t < 0.15 || a_t > 8.0 || b_t < 0.15 || b_t > 0.95) && return 1e15
+        (a_t * b_t > 0.85) && return 1e15
+        hw_35 = a_t * (1.0 + 35.0)^b_t - a_t
+        (hw_35 < 1.2 || hw_35 > 7.0) && return 1e15
         pred = a_t .* (1.0 .+ H_valid).^b_t .- a_t
         return sum((Hip_valid .- pred).^2)
     end
@@ -326,38 +343,38 @@ function fit_taper_species(DF::DataFrame, species_id::Int;
             vp <= 0.0 && return 1e15
             return (log(vp) - log(v_tot))^2 * 1e6 + (prof.c0 - d0_m)^2
         end
-        res = optimize(loss, [0.55, 0.45], NelderMead(), Optim.Options(iterations=800))
+        res = optimize(loss, [0.55, 0.45], NelderMead(), Optim.Options(iterations=700))
         b_opt, c2_opt = clamp.(Optim.minimizer(res), 0.08, 0.92)
         vp = _vol_cm(_eval_taper_cm(dbh_m, H_t, hip_coef, b_opt, c2_opt, dt_max))
         [b_opt, c2_opt, v_tot / vp]
     end |> stack
 
     D_fit = DataFrame(
-        h = v_mat[1, :], dbh = v_mat[4, :], dRef = v_mat[4, :] .+ 1.3,
+        h = v_mat[1, :], dbh = v_mat[4, :], dRef = _ref_d.(v_mat[4, :], v_mat[1, :], dt_max),
         v = v_mat[2, :], d03 = v_mat[5, :],
-        q03 = v_mat[5, :] ./ (v_mat[4, :] .+ 1.3),
+        q03 = v_mat[5, :] ./ max.(1.0, v_mat[4, :]),
         b = tree_params[1, :], c2 = tree_params[2, :], r = tree_params[3, :]
     )
     valid_q03 = 0.45 .<= D_fit.q03 .<= 1.15
     bal_w     = _balanced_dbh_weights(D_fit.dbh, valid_q03)
-    w_init    = bal_w .* Float64.(0.985 .<= D_fit.r .<= 1.015)
+    w_init    = bal_w .* Float64.(0.96 .<= D_fit.r .<= 1.04)
     n_eff     = max(10.0, sum(w_init .> 0))
 
-    X_b  = hcat(ones(nrow(D_fit)), 1.0 ./ D_fit.h, log1p.(D_fit.dRef))
+    X_b  = hcat(ones(nrow(D_fit)), 1.0 ./ max.(1.3, D_fit.h), log1p.(D_fit.dRef))
     X_c2 = hcat(ones(nrow(D_fit)), log1p.(D_fit.h), log1p.(D_fit.dRef))
 
-    b_init  = _fit_penalized_robust_logit(X_b,  D_fit.b,  w_init; lambda = 3.0 / n_eff)
-    c2_init = _fit_penalized_robust_logit(X_c2, D_fit.c2, w_init; lambda = 3.0 / n_eff)
+    b_init  = _fit_penalized_robust_logit(X_b,  D_fit.b,  w_init; lambda = 15.0 / n_eff)
+    c2_init = _fit_penalized_robust_logit(X_c2, D_fit.c2, w_init; lambda = 15.0 / n_eff)
 
-    # Direkte Verfeinerung auf dem relativen Volumenfehler (beseitigt Starkholz-Drift im Simulator!)
+    # Direkte Verfeinerung auf dem relativen Volumenfehler + adaptive Ridge-Penalty
     b_ref, c2_ref = _refine_vol_1pt(X_b, X_c2, D_fit.dbh, D_fit.h, D_fit.v, hip_coef, dt_max,
-                                    b_init, c2_init, bal_w; lambda = 0.015)
+                                    b_init, c2_init, bal_w; lambda_scale = 1.5, ridge_scale = 2.0)
     b_coef  = round.(b_ref,  digits=4)
     c2_coef = round.(c2_ref, digits=4)
 
     # 5. Gütemaße sigma_v und sigma_d (99%-Quantilbereich der relativen Residuen)
     D_eval = D_fit[valid_q03, :]
-    X_b_ev  = hcat(ones(nrow(D_eval)), 1.0 ./ D_eval.h, log1p.(D_eval.dRef))
+    X_b_ev  = hcat(ones(nrow(D_eval)), 1.0 ./ max.(1.3, D_eval.h), log1p.(D_eval.dRef))
     X_c2_ev = hcat(ones(nrow(D_eval)), log1p.(D_eval.h), log1p.(D_eval.dRef))
     D_eval.bEst  = _plogis.(X_b_ev  * b_coef)
     D_eval.c2Est = _plogis.(X_c2_ev * c2_coef)

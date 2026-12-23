@@ -1,24 +1,24 @@
 [AbAl]
-b = [-5.0969, 22.1655, 1.2407]
+b = [-5.475, 25.4386, 1.3093]
 bark = "PiAb"
-c2 = [0.6721, -1.9759, 0.1939]
+c2 = [0.174, -0.6398, -0.9346]
 dt_max = 0.8
-hip = [0.1143, 1.0235]
-sigma_d = 0.0447
-sigma_v = 0.0779
+hip = [0.15, 0.9468]
+sigma_d = 0.0452
+sigma_v = 0.0771
 
     [AbAl.meta]
-    source = "Didion et al. (2024) (n = 7338)"
+    source = "Didion et al. (2024) (n = 7327)"
     species = "Abies alba"
 
 [AcSp]
-b = [0.6834, 0.0503, 0.1211]
+b = [0.7843, 0.0081, 0.0999]
 bark = [0.16565, 0.04456, 2.0e-5]
-c2 = [-3.7491, -0.0144, 0.6013]
+c2 = [-3.4065, 0.0139, 0.3775]
 dt_max = 0.4
-hip = [3.4937, 0.02]
-sigma_d = 0.0375
-sigma_v = 0.0617
+hip = [1.4383, 0.1693]
+sigma_d = 0.0376
+sigma_v = 0.0618
 
     [AcSp.meta]
     bark_source = "Rössler (2008)"
@@ -26,27 +26,27 @@ sigma_v = 0.0617
     species = "Acer campestre, A. platanoides, A. pseudoplatanus"
 
 [FaSy]
-b = [-1.2882, 11.7026, 0.3708]
+b = [-2.0083, 16.0134, 0.5347]
 bark = [0.14369, 0.03212, 1.0e-5]
-c2 = [1.6075, -2.5607, -0.5901]
+c2 = [-0.3678, -1.7358, 0.4857]
 dt_max = 0.35
-hip = [6.7476, 0.1219]
-sigma_d = 0.0495
-sigma_v = 0.0798
+hip = [5.2195, 0.15]
+sigma_d = 0.0491
+sigma_v = 0.0791
 
     [FaSy.meta]
     bark_source = "Rössler (2008)"
-    source = "Didion et al. (2024) (n = 8577)"
+    source = "Didion et al. (2024) (n = 8564)"
     species = "Fagus sylvatica"
 
 [FrSp]
-b = [0.5906, 0.5071, 0.0571]
+b = [0.5265, 0.1707, 0.0915]
 bark = [0.37142, 0.0566, 3.0e-5]
-c2 = [-0.8305, -1.1389, 2.0138]
+c2 = [-1.6831, 0.1257, 0.7558]
 dt_max = 0.5
-hip = [20.0, 0.0296]
-sigma_d = 0.0507
-sigma_v = 0.0766
+hip = [3.2019, 0.15]
+sigma_d = 0.051
+sigma_v = 0.0773
 
     [FrSp.meta]
     bark_source = "Rössler (2008)"
@@ -54,54 +54,54 @@ sigma_v = 0.0766
     species = "Fraxinus americana, F. excelsior"
 
 [LaDe]
-b = [-2.5977, 12.402, 0.8267]
+b = [-2.1494, 11.0857, 0.7288]
 bark = [0.32645, 0.08823, -0.00037]
-c2 = [3.8162, -0.4805, -0.6911]
+c2 = [10.4491, 3.539, -6.039]
 dt_max = 0.7
 hip = [4.3932, 0.1935]
-sigma_d = 0.0521
-sigma_v = 0.0827
+sigma_d = 0.0506
+sigma_v = 0.08
 
     [LaDe.meta]
     bark_source = "Rössler (2008)"
-    source = "Didion et al. (2024) (n = 1626)"
+    source = "Didion et al. (2024) (n = 1620)"
     species = "Larix decidua"
 
 [PiAb]
-b = [-5.2861, 24.7411, 1.3418]
+b = [-4.7461, 20.7979, 1.2786]
 bark = [0.085149, 0.060934, -0.000228]
-c2 = [4.6868, -2.1871, 0.2568]
+c2 = [10.6566, 4.6382, -6.8067]
 dt_max = 0.8
 hip = [1.8104, 0.359]
-sigma_d = 0.0428
-sigma_v = 0.0706
+sigma_d = 0.0422
+sigma_v = 0.0688
 
     [PiAb.meta]
     bark_source = "Rössler (2008)"
-    source = "Didion et al. (2024) (n = 15679)"
+    source = "Didion et al. (2024) (n = 15638)"
     species = "Picea abies"
 
 [PiCe]
-b = [0.7448, 1.0909, 0.0106]
+b = [0.7405, 0.6432, 0.0185]
 bark = "PiSy"
-c2 = [4.0945, -1.5784, 0.3496]
+c2 = [4.7676, -0.7027, 0.0005]
 dt_max = 0.8
-hip = [0.0533, 1.15]
-sigma_d = 0.0531
-sigma_v = 0.0968
+hip = [0.15, 0.83]
+sigma_d = 0.0496
+sigma_v = 0.0891
 
     [PiCe.meta]
-    source = "Didion et al. (2024) (n = 223)"
+    source = "Didion et al. (2024) (n = 220)"
     species = "Pinus cembra"
 
 [PiNi]
-b = [-1.4514, -0.2318, 0.6031]
+b = [-1.2734, -0.0957, 0.5404]
 bark = [0.24497, 0.09777, -0.00023]
-c2 = [-5.736, -0.048, 1.1426]
+c2 = [-5.2029, 0.1849, 0.4361]
 dt_max = 0.8
-hip = [6.7612, 0.1257]
-sigma_d = 0.0475
-sigma_v = 0.0781
+hip = [5.6077, 0.15]
+sigma_d = 0.0476
+sigma_v = 0.0779
 
     [PiNi.meta]
     bark_source = "Rössler (2008)"
@@ -109,26 +109,26 @@ sigma_v = 0.0781
     species = "Pinus nigra"
 
 [PiSt]
-b = [-2.0281, 11.8073, 0.5668]
+b = [-1.1861, 6.438, 0.3996]
 bark = "PiSy"
-c2 = [3.7057, -0.7363, -0.4141]
+c2 = [6.1442, 0.1199, -1.7513]
 dt_max = 0.8
 hip = [0.677, 0.5564]
-sigma_d = 0.0379
-sigma_v = 0.0608
+sigma_d = 0.0377
+sigma_v = 0.0618
 
     [PiSt.meta]
     source = "Didion et al. (2024) (n = 847)"
     species = "Pinus strobus"
 
 [PiSy]
-b = [0.115, 2.2415, 0.2195]
+b = [-0.095, 2.8227, 0.274]
 bark = [0.22802, 0.05882, -0.00018]
-c2 = [3.9286, -2.2283, 0.9501]
+c2 = [6.1584, -1.7073, -0.31]
 dt_max = 0.8
-hip = [20.0, 0.0324]
-sigma_d = 0.0442
-sigma_v = 0.0731
+hip = [3.5194, 0.15]
+sigma_d = 0.0443
+sigma_v = 0.0732
 
     [PiSy.meta]
     bark_source = "Rössler (2008)"
@@ -136,11 +136,11 @@ sigma_v = 0.0731
     species = "Pinus sylvestris"
 
 [PoTr]
-b = [0.5794, -0.1314, 0.4328]
+b = [1.118, 0.0189, 0.2944]
 bark = "FaSy"
-c2 = [-1.4446, -0.0708, 0.0839]
+c2 = [-0.3232, -0.5021, 0.4009]
 dt_max = 0.35
-hip = [7.5573, 0.02]
+hip = [1.4383, 0.1693]
 sigma_d = 0.0467
 sigma_v = 0.0729
 
@@ -149,28 +149,28 @@ sigma_v = 0.0729
     species = "Populus tremula"
 
 [PsMe]
-b = [-1.4266, 3.7226, 0.6937]
+b = [-1.469, 2.3348, 0.7372]
 bark = "PiAb"
-c2 = [0.5601, -0.6463, 0.1019]
+c2 = [2.8013, 0.4873, -1.2783]
 dt_max = 0.8
-hip = [0.0559, 1.15]
-sigma_d = 0.0424
-sigma_v = 0.072
+hip = [0.15, 0.8762]
+sigma_d = 0.0423
+sigma_v = 0.0719
 
     [PsMe.meta]
     source = "Didion et al. (2024) (n = 601)"
     species = "Pseudotsuga menziesii"
 
 [QuSp]
-b = [-0.7421, 8.1611, 0.2248]
+b = [0.0004, -0.8237, 0.1421]
 bark = [0.44374, 0.06808, -0.00024]
-c2 = [-1.4184, 0.5541, -0.3334]
+c2 = [-2.922, 0.6283, 1.3198]
 dt_max = 0.5
-hip = [0.0656, 1.15]
-sigma_d = 0.0412
-sigma_v = 0.0726
+hip = [0.15, 0.9036]
+sigma_d = 0.0419
+sigma_v = 0.0737
 
     [QuSp.meta]
     bark_source = "Rössler (2008)"
-    source = "Didion et al. (2024) (n = 1817)"
+    source = "Didion et al. (2024) (n = 1816)"
     species = "Quercus petraea, Q. robur, Q. rubra"
