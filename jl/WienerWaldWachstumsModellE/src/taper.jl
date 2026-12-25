@@ -116,7 +116,8 @@ end
 
 terminal_diameter(sp::TaperSpecies, H::Real) = terminal_diameter(H, sp.dt_max)
 
-_plogis(x::Float64) = 1.0 / (1.0 + exp(-x))
+# _plogis(x::Float64) = 1.0 / (1.0 + exp(-x))
+_plogis(x::Float64) = 1.0 / (1.0 + exp(-clamp(x, -30.0, 30.0)))
 
 struct TaperProfile
     H::Float64     # Total tree height [m]
@@ -133,71 +134,106 @@ struct TaperProfile
 end
 Base.broadcastable(p::TaperProfile) = Ref(p)
 
-function TaperProfile(sp::TaperSpecies, H_in::Real, dr_in::Real; max_c0_factor::Float64 = 1.8)
-    H  = Float64(H_in)
-    dr = Float64(dr_in)
+function TaperProfile(
+    sp::TaperSpecies, 
+    H_in::Real, 
+    dr_in::Union{Real, Nothing} = nothing; 
+    d0::Union{Real, Nothing} = nothing,
+    dt::Union{Real, Nothing} = nothing,
+    max_c0_factor::Float64 = 1.8
+)
+    H = Float64(H_in)
     H <= 0.0 && error("Tree height H must be > 0")
-    dr <= 0.0 && error("Reference diameter dr must be > 0")
 
-    dt = terminal_diameter(H, sp.dt_max)
+    # 1. Wipfeldurchmesser (optional überschreibbar)
+    dt_val = isnothing(dt) ? terminal_diameter(H, sp.dt_max) : Float64(dt)
+    dt_val < 0.0 && error("Terminal diameter dt must be >= 0")
+
+    # 2. Referenzdurchmesser dr (darf bei H < 1.3 nothing sein)
+    if isnothing(dr_in)
+        H > 1.3 + 1e-6 && error("Reference diameter dr must be provided when H > 1.3 m")
+        dr = isnothing(d0) ? (dt_val + H) : Float64(d0)
+    else
+        dr = Float64(dr_in)
+        dr <= 0.0 && error("Reference diameter dr must be > 0")
+    end
+
     hw = clamp(sp.hip[1] * (1.0 + H)^sp.hip[2] - sp.hip[1], 0.01 * H, 0.85 * H)
-
     H_eff  = max(1.3, H)
-    b_exp  = _plogis(sp.b[1]  + sp.b[2]  / H_eff    + sp.b[3]  * log1p(dr))
-    c2_exp = _plogis(sp.c2[1] + sp.c2[2] * log1p(H) + sp.c2[3] * log1p(dr))
+    b_exp  = clamp(_plogis(sp.b[1]  + sp.b[2]  / H_eff    + sp.b[3]  * log1p(dr)), 0.08, 0.92)
+    c2_exp = clamp(_plogis(sp.c2[1] + sp.c2[2] * log1p(H) + sp.c2[3] * log1p(dr)), 0.08, 0.92)
     limit_c0 = max_c0_factor * dr
 
-    # Knickfreier Jungwuchs-Übergang über skalierte Ankerhöhe h1
-    h1 = min(1.3, (1.3 / 1.6) * H)
-    d1 = max(dt, dr - h1)
+    # Fall A: Jungbaum H <= 1.3 m
+    if H <= 1.3 + 1e-6
+        c0 = isnothing(d0) ? min(max(dt_val + 1e-4, dr), limit_c0) : Float64(d0)
+        c0 < dt_val && error("Basal diameter d0 ($c0) cannot be smaller than dt ($dt_val)")
+        
+        denom = 1.0 + (b_exp * hw) / (c2_exp * (H - hw))
+        a     = (c0 - dt_val) / (denom * (H - hw)^b_exp)
+        dw    = a * (H - hw)^b_exp + dt_val
+        sw    = -a * b_exp * (H - hw)^(b_exp - 1.0)
+        c1    = sw / (c2_exp * hw^(c2_exp - 1.0))
+        return TaperProfile(H, dr, hw, c0, dw, dt_val, a, b_exp, c1, c2_exp, sp.bark)
+    end
+
+    # Fall B: Baum H > 1.3 m
+    h1 = 1.3
+    d1 = max(0.0, dr - 1.3)
+    dt_eff = min(dt_val, d1)
+    target_c0 = isnothing(d0) ? nothing : Float64(d0)
+    !isnothing(target_c0) && target_c0 < d1 && error("Basal diameter d0 ($target_c0) must be >= DBH ($d1)")
 
     if h1 <= hw
         omega = (b_exp * hw) / (c2_exp * (H - hw)) * (1.0 - (h1 / hw)^c2_exp)
-        dw = (d1 + dt * omega) / (1.0 + omega)
-        a  = (dw - dt) / (H - hw)^b_exp
+        dw = (d1 + dt_eff * omega) / (1.0 + omega)
+        a  = (dw - dt_eff) / (H - hw)^b_exp
         sw = -a * b_exp * (H - hw)^(b_exp - 1.0)
         c1 = sw / (c2_exp * hw^(c2_exp - 1.0))
         c0 = dw - c1 * hw^c2_exp
 
-        if c0 > limit_c0
-            c0 = limit_c0
+        # Erzwinge entweder vorgegebenes d0 oder kappe bei limit_c0
+        enforced_c0 = !isnothing(target_c0) ? target_c0 : (c0 > limit_c0 ? limit_c0 : nothing)
+        if !isnothing(enforced_c0)
+            c0 = enforced_c0
             f_c2(c2_t) = begin
                 om  = (b_exp * hw) / (c2_t * (H - hw)) * (1.0 - (h1 / hw)^c2_t)
-                tdw = (d1 + dt * om) / (1.0 + om)
-                ta  = (tdw - dt) / (H - hw)^b_exp
+                tdw = (d1 + dt_eff * om) / (1.0 + om)
+                ta  = (tdw - dt_eff) / (H - hw)^b_exp
                 tsw = -ta * b_exp * (H - hw)^(b_exp - 1.0)
-                return tdw - (tsw / (c2_t * hw^(c2_t - 1.0))) * hw^c2_t - limit_c0
+                return tdw - (tsw / (c2_t * hw^(c2_t - 1.0))) * hw^c2_t - c0
             end
             el, eh = f_c2(0.01), f_c2(1.0)
             if sign(el) != sign(eh)
                 c2_exp = find_zero(f_c2, (0.01, 1.0), Bisection())
                 omega  = (b_exp * hw) / (c2_exp * (H - hw)) * (1.0 - (h1 / hw)^c2_exp)
-                dw = (d1 + dt * omega) / (1.0 + omega)
-                a  = (dw - dt) / (H - hw)^b_exp
+                dw = (d1 + dt_eff * omega) / (1.0 + omega)
+                a  = (dw - dt_eff) / (H - hw)^b_exp
                 sw = -a * b_exp * (H - hw)^(b_exp - 1.0)
                 c1 = sw / (c2_exp * hw^(c2_exp - 1.0))
             else
                 c2_exp = 1.0
                 c1 = (d1 - c0) / h1
                 dw = c0 + c1 * hw
-                a  = (dw - dt) / (H - hw)^b_exp
+                a  = (dw - dt_eff) / (H - hw)^b_exp
             end
         end
     else
-        a  = (d1 - dt) / (H - h1)^b_exp
-        dw = a * (H - hw)^b_exp + dt
+        a  = (d1 - dt_eff) / (H - h1)^b_exp
+        dw = a * (H - hw)^b_exp + dt_eff
         sw = -a * b_exp * (H - hw)^(b_exp - 1.0)
         c1 = sw / (c2_exp * hw^(c2_exp - 1.0))
         c0 = dw - c1 * hw^c2_exp
 
-        if c0 > limit_c0
-            c0 = limit_c0
+        enforced_c0 = !isnothing(target_c0) ? target_c0 : (c0 > limit_c0 ? limit_c0 : nothing)
+        if !isnothing(enforced_c0)
+            c0 = enforced_c0
             c2_exp = clamp((sw * hw) / (dw - c0), 0.01, 1.0)
             c1 = (dw - c0) / (hw^c2_exp)
         end
     end
 
-    return TaperProfile(H, dr, hw, c0, dw, dt, a, b_exp, c1, c2_exp, sp.bark)
+    return TaperProfile(H, dr, hw, c0, dw, dt_eff, a, b_exp, c1, c2_exp, sp.bark)
 end
 
 TaperProfile(code::Union{Symbol, AbstractString}, H::Real, dr::Real; params = TAPER_PARAMS, kwargs...) =
@@ -303,7 +339,7 @@ height_at_diameter(sp::TaperSpecies, H::Real, dr::Real, d_target::Real; bark::Bo
 function dbh_to_dr(dbh::Real, H::Real, dt_max::Real)
     dt = terminal_diameter(H, dt_max)
     H < 1.3 && return dt + Float64(H)
-    return max(Float64(dbh), dt) + 1.3
+    return max(0.0, Float64(dbh)) + 1.3
 end
 
 dbh_to_dr(sp::TaperSpecies, dbh::Real, H::Real) = dbh_to_dr(dbh, H, sp.dt_max)
@@ -320,6 +356,9 @@ single_tree_volume(H::Real, dr::Real, f_r::Real) =
 
 single_tree_volume(p::TaperProfile; bark::Bool = true) =
     segment_volume(p, 0.0, p.H; bark)
+
+merchantable_volume(p::TaperProfile, d_top::Real = 7.0; bark::Bool = true, stump_h::Real = 0.0) =
+    segment_volume(p, stump_h, height_at_diameter(p, d_top; bark); bark)
 
 function stem_density(V::Real, H::Real, dr::Real, f_r::Real)
     v_tree = single_tree_volume(H, dr, f_r)

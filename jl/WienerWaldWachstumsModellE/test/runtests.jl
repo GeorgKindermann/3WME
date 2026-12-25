@@ -79,11 +79,44 @@ using WienerWaldWachstumsModellE
         @test single_tree_volume(tp_young) > 0.0
         @test 0.2 < form_factor(tp_young) < 1.0
 
-        # Jungwuschsstetigkeit
+        # Jungwuchsstetigkeit (ohne Zugriff auf interne Felder)
         @test tsp.dt_max ≈ 0.80
         @test get_taper_species(:FaSy).dt_max ≈ 0.35
-        @test form_factor(TaperProfile(tsp, 1.299, dbh_to_dr(tsp, 0.0, 1.299))) ≈
-              form_factor(TaperProfile(tsp, 1.301, dbh_to_dr(tsp, 0.0, 1.301))) atol=1e-2
+
+        tp_1299 = TaperProfile(tsp, 1.299)
+        dbh_1301 = diameter_at_height(tp_1299, 1.298) # natürlicher Durchmesser 1 mm unter Wipfel
+        tp_1301 = TaperProfile(tsp, 1.301, dbh_to_dr(tsp, dbh_1301, 1.301))
+
+        # Volumenstetigkeit beim Wechsel von H < 1.3 m zu H > 1.3 m
+        @test single_tree_volume(tp_1299) ≈ single_tree_volume(tp_1301) atol=1e-5
+
+        # Exakter minimaler BHD > 0 bei H = 1.301 m (kein künstliches Hochziehen auf dt_max)
+        tp_tiny_dbh = TaperProfile(tsp, 1.301, dbh_to_dr(tsp, 0.001, 1.301))
+        @test diameter_at_height(tp_tiny_dbh, 1.3) ≈ 0.001 atol=1e-6
+        @test single_tree_volume(tp_tiny_dbh) > 0.0
+
+        # Exakter BHD = 0 bei H = 1.3 m (mit dt = 0.0)
+        tp_exact_13 = TaperProfile(tsp, 1.3, nothing; dt = 0.0)
+        @test diameter_at_height(tp_exact_13, 1.3) ≈ 0.0 atol=1e-6
+        @test single_tree_volume(tp_exact_13) > 0.0
+
+        # Optionale Parameter: dr = nothing, Wurzelhalsdurchmesser d0 & Wipfeldurchmesser dt
+        tp_young_nothing = TaperProfile(tsp, 0.9)
+        @test tp_young_nothing.dr ≈ dbh_to_dr(tsp, 0.0, 0.9) atol=1e-6
+        @test single_tree_volume(tp_young_nothing) > 0.0
+
+        tp_young_d0 = TaperProfile(tsp, 0.9; d0 = 2.5, dt = 0.4)
+        @test diameter_at_height(tp_young_d0, 0.0) ≈ 2.5 atol=1e-6
+        @test diameter_at_height(tp_young_d0, 0.9) ≈ 0.4 atol=1e-6
+
+        tp_adult_custom = TaperProfile(tsp, 20.0, 31.3; d0 = 38.0, dt = 1.5)
+        @test diameter_at_height(tp_adult_custom, 0.0) ≈ 38.0 atol=1e-4
+        @test diameter_at_height(tp_adult_custom, 1.3) ≈ 30.0 atol=1e-4
+        @test diameter_at_height(tp_adult_custom, 20.0) ≈ 1.5 atol=1e-6
+
+        # Fehlerbehandlung bei unzulässigen Kombinationen
+        @test_throws ErrorException TaperProfile(tsp, 5.0)
+        @test_throws ErrorException TaperProfile(tsp, 20.0, 31.3; d0 = 25.0) # d0 < BHD
     end
 
     # ==========================================================================

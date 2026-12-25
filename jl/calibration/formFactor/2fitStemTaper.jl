@@ -6,6 +6,11 @@ DF = open("stembranchchwood_2024-04-25.txt.bz2", "r") do io
     CSV.read(stream, DataFrame, missingstring="NA")
 end
 
+num_cols = names(DF, Cols(:DBH, r"^DM", :D_coarsestemfinal, :D_top, :H_total, :L_coarsestem, :L_coarsestemfinal, :L_top))
+for c in num_cols
+    DF[!, c] = Union{Missing, Float64}[ismissing(v) ? missing : Float64(v) for v in DF[!, c]]
+end
+
 # ==============================================================================
 # 1. HILFSFUNKTIONEN
 # ==============================================================================
@@ -18,7 +23,7 @@ function _terminal_d(H::Float64, dt_max::Float64)
 end
 
 _ref_d(dbh::Float64, H::Float64, dt_max::Float64) =
-    H >= 1.3 ? dbh + 1.3 : _terminal_d(H, dt_max) + H
+    H >= 1.3 ? max(dbh, _terminal_d(H, dt_max)) + 1.3 : _terminal_d(H, dt_max) + H
 
 function _smooth_merge(D::DataFrame, i::Vector{Int})
     isempty(i) && return D
@@ -38,26 +43,36 @@ end
 function _eval_taper_cm(dbh::Float64, H::Float64, hip_p::Vector{Float64}, b::Float64, c2::Float64, dt_max::Float64)
     dt   = _terminal_d(H, dt_max)
     dr   = _ref_d(dbh, H, dt_max)
-    # h1 = min(1.3, (1.3 / 1.6) * H) # Alte Variante (nur nutzen, falls Simulator diese hat)
-    h1   = H >= 2.0 ? 1.3 : 1.3 * (1.0 - ((2.0 - H) / 2.0)^2)
-    d1   = max(dt + 1e-4, dr - h1)
     hw   = clamp(hip_p[1] * (1.0 + H)^hip_p[2] - hip_p[1], 0.01 * H, 0.85 * H)
     c2_l = clamp(c2, 0.08, 0.92)
     b_l  = clamp(b,  0.08, 0.92)
 
-    if h1 >= hw
-        a  = (d1 - dt) / max(1e-6, H - h1)^b_l
-        dw = a * max(1e-6, H - hw)^b_l + dt
-        sw = -a * b_l * max(1e-6, H - hw)^(b_l - 1.0)
-        c1 = sw / (c2_l * hw^(c2_l - 1.0))
-        c0 = dw - c1 * hw^c2_l
+    if H <= 1.3 + 1e-6
+        # Unterhalb (und exakt bei) 1.3 m: dr = c0 ist der Durchmesser am Boden (h = 0)
+        c0    = max(dt + 1e-4, dr)
+        denom = 1.0 + (b_l * hw) / (c2_l * (H - hw))
+        a     = (c0 - dt) / (denom * (H - hw)^b_l)
+        dw    = a * (H - hw)^b_l + dt
+        sw    = -a * b_l * (H - hw)^(b_l - 1.0)
+        c1    = sw / (c2_l * hw^(c2_l - 1.0))
     else
-        omega = (b_l * hw) / (c2_l * (H - hw)) * (1.0 - (h1 / hw)^c2_l)
-        dw = (d1 + dt * omega) / (1.0 + omega)
-        a  = (dw - dt) / max(1e-6, H - hw)^b_l
-        sw = -a * b_l * max(1e-6, H - hw)^(b_l - 1.0)
-        c1 = sw / (c2_l * hw^(c2_l - 1.0))
-        c0 = dw - c1 * hw^c2_l
+        # Oberhalb 1.3 m: fester Ankerpunkt in Brusthöhe (h1 = 1.3 m, d1 = DBH >= dt)
+        h1 = 1.3
+        d1 = max(dt + 1e-4, dr - 1.3)
+        if h1 >= hw
+            a  = (d1 - dt) / (H - h1)^b_l
+            dw = a * (H - hw)^b_l + dt
+            sw = -a * b_l * (H - hw)^(b_l - 1.0)
+            c1 = sw / (c2_l * hw^(c2_l - 1.0))
+            c0 = dw - c1 * hw^c2_l
+        else
+            omega = (b_l * hw) / (c2_l * (H - hw)) * (1.0 - (h1 / hw)^c2_l)
+            dw    = (d1 + dt * omega) / (1.0 + omega)
+            a     = (dw - dt) / (H - hw)^b_l
+            sw    = -a * b_l * (H - hw)^(b_l - 1.0)
+            c1    = sw / (c2_l * hw^(c2_l - 1.0))
+            c0    = dw - c1 * hw^c2_l
+        end
     end
     return (H=H, hw=hw, c0=c0, dw=dw, dt=dt, a=a, b=b_l, c1=c1, c2=c2_l)
 end
@@ -223,29 +238,44 @@ function fit_taper_species(DF::DataFrame, species_id::Int;
     x_mat = Matrix(coalesce.(d[:, [:DM065, :DM1, :DBH, :DM3, :DM5]], NaN))
     y_vec = 5.0 .- [0.65, 1.0, 1.3, 3.0, 5.0]
 
-    d0 = map(eachrow(x_mat)) do r
-        if all(.!isnan.(r)) && length(unique(r)) > 2 && issorted(r, rev=true)
-            f1 = curve_fit(m_lin, y_vec, r, [r[end], 1.0])
-            f2 = curve_fit(m_pow, y_vec, r, [coef(f1); 1.0])
-            m_pow([6.0, 5.0, 3.70], coef(f2))
-        else
-            [missing, missing, missing]
-        end
-    end |> stack
-
-    d0[1, findall(coalesce.(d0[1, :] ./ d0[3, :] .> 3.0, false))] .= missing
-    d0[2, findall(coalesce.(d0[2, :] ./ d0[3, :] .> 2.0, false))] .= missing
-    d00 = copy(d0)
-
-    # 2. GLM für d0 und d(-1)
-    D0 = disallowmissing(dropmissing(DataFrame(dbh=d00[3, :], d0=d00[2, :], h=ht.H_total, dD=d00[3, :])))
+  d0 = map(eachrow(x_mat)) do r
+    if all(.!isnan.(r)) && length(unique(r)) > 2 && issorted(r, rev=true)
+      f1 = curve_fit(m_lin, y_vec, r, [r[end], 1.0])
+      f2 = curve_fit(m_pow, y_vec, r, [coef(f1); 1.0])
+      m_pow([6.0, 5.0, 3.70], coef(f2))
+    else
+      Union{Missing, Float64}[missing, missing, missing]
+    end
+  end |> stack
+  
+  d0[1, findall(coalesce.(d0[1, :] ./ d0[3, :] .> 3.0, false))] .= missing
+  d0[2, findall(coalesce.(d0[2, :] ./ d0[3, :] .> 2.0, false))] .= missing
+  d00 = copy(d0)
+  
+  D0 = disallowmissing(dropmissing(DataFrame(dbh=d00[3, :], d0=d00[2, :], h=ht.H_total, dD=d00[3, :])))
+  if nrow(D0) >= 10
     D0.s = max.(0.001, (D0.d0 .- D0.dbh) ./ 130.0 .- 0.015)
     reg_d0 = glm(@formula(s ~ inv(h) + inv(dD)), D0, Gamma(), LogLink())
-    d0[2, :] .= d.DBH .+ (predict(reg_d0, DataFrame(dD=d.DBH, h=ht.H_total)) .+ 0.015) .* 130.0
+    s_d0 = predict(reg_d0, DataFrame(dD=d.DBH, h=ht.H_total))
+  else
+    s_d0 = fill(0.02, nrow(ht))
+  end
+  d0[2, :] .= d.DBH .+ (s_d0 .+ 0.015) .* 130.0
+
+    # 2. GLM für d0 und d(-1) (geschützt gegen fehlende Messungen unter 1.3 m)
+    D0 = disallowmissing(dropmissing(DataFrame(dbh=d00[3, :], d0=d00[2, :], h=ht.H_total, dD=d00[3, :])))
+    if nrow(D0) >= 10
+        D0.s = max.(0.001, (D0.d0 .- D0.dbh) ./ 130.0 .- 0.015)
+        reg_d0 = glm(@formula(s ~ inv(h) + inv(dD)), D0, Gamma(), LogLink())
+        s_d0 = predict(reg_d0, DataFrame(dD=d.DBH, h=ht.H_total))
+    else
+        s_d0 = fill(0.02, nrow(ht))
+    end
+    d0[2, :] .= d.DBH .+ (s_d0 .+ 0.015) .* 130.0
 
     Dm1 = disallowmissing(dropmissing(DataFrame(dbh=d00[3, :], d0=d00[2, :], dm1=d00[1, :], h=ht.H_total)))
-    Dm1.s = max.(0.001, (Dm1.dm1 .- Dm1.dbh) ./ 230.0 .- (Dm1.d0 .- Dm1.dbh) ./ 130.0)
     if nrow(Dm1) >= 10
+        Dm1.s = max.(0.001, (Dm1.dm1 .- Dm1.dbh) ./ 230.0 .- (Dm1.d0 .- Dm1.dbh) ./ 130.0)
         reg_dm1 = glm(@formula(s ~ inv(h)), Dm1, Gamma(), LogLink())
         s_m1 = predict(reg_dm1, DataFrame(h=ht.H_total))
     else
@@ -259,6 +289,9 @@ function fit_taper_species(DF::DataFrame, species_id::Int;
     d.d0  = d0[2, :]; i2 = .!ismissing.(d00[2, :]); d.d0[i2]  .= d00[2, i2]
     d.d0  = vec(maximum(coalesce.(Matrix(d[:, 2:end]), 0.0), dims=2))
     d.du1 = vec(maximum(coalesce.(Matrix(d), 0.0), dims=2))
+
+  d.d0  = min.(d.d0,  max.(d.DBH .* 2.2, d.DBH .+ 15.0))
+  d.du1 = min.(d.du1, max.(d.DBH .* 2.8, d.DBH .+ 25.0))
 
     # 3. Glättung und Inflexionspunkt H_ip (mit biologisch plausiblen Grenzen)
     x_s = coalesce.(collect(Matrix(d[:, 3:end])'), NaN)
@@ -333,6 +366,10 @@ function fit_taper_species(DF::DataFrame, species_id::Int;
         [H_t, v_tot, sp_int(0.0), dbh_val, sp_int(clamp(0.3 * H_t, T.h[1], H_t))]
     end |> stack
 
+  f_unecht    = v_mat[2, :] ./ ((pi / 40000.0) .* (v_mat[4, :].^2) .* v_mat[1, :])
+  valid_trees = f_unecht .<= 1.1
+  v_mat       = v_mat[:, valid_trees]
+
     tree_params = map(1:size(v_mat, 2)) do k
         H_t, v_tot, d0_m, dbh_m, _ = v_mat[:, k]
         function loss(p)
@@ -363,8 +400,11 @@ function fit_taper_species(DF::DataFrame, species_id::Int;
     X_b  = hcat(ones(nrow(D_fit)), 1.0 ./ max.(1.3, D_fit.h), log1p.(D_fit.dRef))
     X_c2 = hcat(ones(nrow(D_fit)), log1p.(D_fit.h), log1p.(D_fit.dRef))
 
-    b_init  = _fit_penalized_robust_logit(X_b,  D_fit.b,  w_init; lambda = 15.0 / n_eff)
-    c2_init = _fit_penalized_robust_logit(X_c2, D_fit.c2, w_init; lambda = 15.0 / n_eff)
+    #b_init  = _fit_penalized_robust_logit(X_b,  D_fit.b,  w_init; lambda = 15.0 / n_eff)
+    #c2_init = _fit_penalized_robust_logit(X_c2, D_fit.c2, w_init; lambda = 15.0 / n_eff)
+    lam_1pt = n_eff < 100.0 ? (150.0 / n_eff) : (15.0 / n_eff)
+    b_init  = _fit_penalized_robust_logit(X_b,  D_fit.b,  w_init; lambda = lam_1pt)
+    c2_init = _fit_penalized_robust_logit(X_c2, D_fit.c2, w_init; lambda = lam_1pt)
 
     # Direkte Verfeinerung auf dem relativen Volumenfehler + adaptive Ridge-Penalty
     b_ref, c2_ref = _refine_vol_1pt(X_b, X_c2, D_fit.dbh, D_fit.h, D_fit.v, hip_coef, dt_max,
@@ -437,19 +477,24 @@ res = fit_taper_species(DF, 23; species_name = "Pinus sylvestris", dt_max = 0.80
 save_taper_species("PiSy", res)
 
 species_list = [
-    # Nadelbaumarten
+    # Bestehende Arten
     (24, "LaDe", "Larix decidua",         0.70, [0.32645, 0.08823, -0.00037], "Rössler (2008)"),
     (25, "PiSt", "Pinus strobus",         0.80, "PiSy",                         nothing),
     (26, "PsMe", "Pseudotsuga menziesii", 0.80, "PiAb",                         nothing),
     (27, "PiCe", "Pinus cembra",          0.80, "PiSy",                         nothing),
     (30, "PiNi", "Pinus nigra",           0.80, [0.24497, 0.09777, -0.00023], "Rössler (2008)"),
-
-    # Laubbaumarten
-    (41, "FaSy", "Fagus sylvatica",                                   0.35, [0.14369, 0.03212, 0.00001],  "Rössler (2008)"),
+    (41, "FaSy", "Fagus sylvatica",       0.35, [0.14369, 0.03212, 0.00001],  "Rössler (2008)"),
     (42, "QuSp", "Quercus petraea, Q. robur, Q. rubra",               0.50, [0.44374, 0.06808, -0.00024], "Rössler (2008)"),
     (43, "FrSp", "Fraxinus americana, F. excelsior",                  0.50, [0.37142, 0.05660, 0.00003],  "Rössler (2008)"),
     (44, "AcSp", "Acer campestre, A. platanoides, A. pseudoplatanus", 0.40, [0.16565, 0.04456, 0.00002],  "Rössler (2008)"),
-    (45, "PoTr", "Populus tremula",                                   0.35, "FaSy",                         nothing),
+    (45, "PoTr", "Populus tremula",       0.35, "FaSy",                         nothing),
+    (28, "PiMu", "Pinus mugo",            0.80, "PiSy",                         nothing),
+    (31, "AbGr", "Abies grandis",         0.80, "PiAb",                         nothing),
+    (32, "ChSp", "Chamaecyparis",         0.80, "PiAb",                         nothing),
+    (34, "ThPl", "Thuja plicata",         0.80, "PiAb",                         nothing),
+    (46, "CaSa", "Castanea sativa",       0.45, "QuSp",                         nothing),
+    (47, "BePe", "Betula pendula",        0.35, [0.16049, 0.05482, -0.00004], "Rössler (2008)"),
+    (48, "JuRe", "Juglans regia",         0.45, "FrSp",                         nothing),
 ]
 
 for (id, code, name, dt_max, bark, b_src) in species_list
